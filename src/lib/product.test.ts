@@ -162,7 +162,14 @@ describe('the steps', () => {
     expect(productHint(p, 'cardStrips', 1)?.text).toBe('Look at the bottom number of 2/3.')
     expect(productHint(p, 'cardStrips', 2)?.text).toBe('Thirds → 3 strips.')
     expect(productHint(p, 'cardStrips', 3)?.pulse).toBe(true)
-    expect(productHint(product('2 1/3', '3/4'), 'countAll', 1)?.text).toBe('A whole is one card.')
+  })
+
+  it('tells a student who typed every card’s cells that a whole is one card', () => {
+    const p = product('2 1/3', '3/4')
+    expect(productHint(p, 'countAll', 1, 36)?.text).toBe('A whole is one card.')
+    expect(productHint(p, 'countAll', 1, 10)?.text).toBe('How many cells are in one card?')
+    expect(productHint(p, 'countAll', 2, 10)?.text).toBe('One card is 3 rows of 4 cells.')
+    expect(productHint(product('2/3', '3/4'), 'countAll', 1, 24)?.text).toBe('How many cells are in one card?')
   })
 
   it('plays each step in Watch mode up to its button', async () => {
@@ -170,15 +177,19 @@ describe('the steps', () => {
     const log: string[] = []
     let value = 1
     let shaded = 0
-    let uncounted = 3
+    let typed = ''
+    const toSelect = [0, 1, 2]
     const player = {
       value: () => value,
       change: (d: number) => (value += d),
       confirm: () => log.push(`confirm ${value}`),
       shaded: () => shaded,
       shadeNext: () => (shaded += 1),
-      uncounted: () => uncounted,
-      countNext: () => (uncounted -= 1),
+      type: (text: string) => (typed = text),
+      cardsToSelect: () => [...toSelect],
+      dragCard: async (card: number) => {
+        toSelect.splice(toSelect.indexOf(card), 1)
+      },
       start: () => log.push('start'),
       next: () => log.push('next'),
       wait: async () => {},
@@ -188,8 +199,10 @@ describe('the steps', () => {
     expect(log).toEqual(['start', 'confirm 3'])
     await playProductStep('overlayShade', p, player)
     expect(shaded).toBe(3)
+    await playProductStep('countAll', p, player)
+    expect(typed).toBe('12')
     await playProductStep('countOverlap', p, player)
-    expect(uncounted).toBe(0)
+    expect(toSelect).toEqual([])
   })
 })
 

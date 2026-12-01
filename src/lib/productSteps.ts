@@ -70,9 +70,10 @@ const fracOf = (f: Factor) => `${f.numerator}/${f.denominator}`
 
 /**
  * Hints get more direct with each wrong try (attempt 1, 2, 3+), but never set the
- * value. Count all's hint is for counting rows on more than one card.
+ * value. For Count all, `typed` is the number the student typed: every card's cells,
+ * for a mixed number, gets "A whole is one card."
  */
-export function productHint(p: Product, step: ProductStep, attempt: number): ProductHint | null {
+export function productHint(p: Product, step: ProductStep, attempt: number, typed?: number): ProductHint | null {
   if (attempt < 1) return null
   const { card, overlay } = roles(p)
   const level = Math.min(attempt, 3)
@@ -100,8 +101,14 @@ export function productHint(p: Product, step: ProductStep, attempt: number): Pro
       `How many ${pieces(overlay.denominator)} does ${fracOf(overlay)} ask for?`,
       `${fracOf(overlay)} → shade ${overlay.numerator} ${overlay.numerator === 1 ? 'strip' : 'strips'}.`,
     ],
-    countAll: ['A whole is one card.', 'Count the rows of just one card.'],
+    countAll: [
+      'How many cells are in one card?',
+      `One card is ${card.denominator} ${card.denominator === 1 ? 'row' : 'rows'} of ${overlay.denominator} ${overlay.denominator === 1 ? 'cell' : 'cells'}.`,
+    ],
   }
+  const cells = card.denominator * overlay.denominator
+  if (step === 'countAll' && cards > 1 && typed !== undefined && typed % cells === 0 && typed > cells)
+    return { text: 'A whole is one card.', pulse: false }
   const pair = texts[step]
   if (!pair) return null
   return { text: level === 1 ? pair[0] : pair[1], pulse: level >= 3 }
@@ -117,9 +124,11 @@ export type ProductPlayer = {
   /** Card shade and Overlay shade: strips shaded so far, and shading the next. */
   shaded(): number
   shadeNext(): void
-  /** Count steps: rows still to count, and counting the next. */
-  uncounted(): number
-  countNext(): void
+  /** Count all: types into the number box. */
+  type(text: string): void
+  /** Count overlap: the cards with overlap cells still to select, and dragging across one card's overlap. */
+  cardsToSelect(): number[]
+  dragCard(card: number): Promise<void>
   start(): void
   next(): void
   wait(ms: number): Promise<void>
@@ -162,13 +171,26 @@ export async function playProductStep(step: ProductStep, p: Product, player: Pro
       await player.wait(200)
       if (player.current()) player.confirm()
       return
-    case 'countAll':
-    case 'countOverlap': {
-      await player.wait(200)
-      for (let n = 0; player.uncounted() > 0; n += 1) {
+    case 'countAll': {
+      // Typed a digit at a time, as a student would.
+      const digits = String(target)
+      await player.wait(300)
+      for (let i = 1; i <= digits.length; i++) {
         if (!player.current()) return
-        player.countNext()
-        await player.wait(ramp(n, 520, 0.88, 180))
+        player.type(digits.slice(0, i))
+        await player.wait(380)
+      }
+      await player.wait(350)
+      if (player.current()) player.confirm()
+      return
+    }
+    case 'countOverlap': {
+      // One drag across each card's overlap, card by card.
+      await player.wait(200)
+      for (const card of player.cardsToSelect()) {
+        if (!player.current()) return
+        await player.dragCard(card)
+        await player.wait(250)
       }
       await player.wait(350)
       if (player.current()) player.confirm()

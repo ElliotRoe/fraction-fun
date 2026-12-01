@@ -221,9 +221,13 @@ _Avoid_: Intersection, green part
 The two shades a teacher picks for an activity, blue and yellow to start with, to match the set their class uses. The overlap's shade comes from mixing them and is never picked.
 _Avoid_: Theme
 
-**Row count**:
-How both counts are made: each tap counts one row of cells, and the count builds by that row's size (4, 8, 12). **Count all** counts the rows of one card; **Count overlap** counts overlap rows across every card.
-_Avoid_: Skip counting (in page copy), cell-by-cell counting
+**Count all**:
+The step where the student types how many cells make one card: the product's denominator. Nothing is tapped.
+_Avoid_: Count total, row count
+
+**Count overlap**:
+The step where the student selects every overlap cell, across every card, by tapping cells one at a time or dragging over a rectangle of them; only overlap cells can be selected. How many are selected is the product's numerator.
+_Avoid_: Row count, skip counting
 
 **Whole card**:
 A fully shaded card standing for one in a mixed number or whole number (2 1/3 has two). A plain 1 is the fraction 1/1, not a whole card. Never just "whole", which in Fraction of a whole is the number being shared.

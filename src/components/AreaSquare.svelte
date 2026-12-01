@@ -4,6 +4,11 @@
   overlay is drawn with a multiply blend, as a see-through sheet mixes its colour with
   what's under it, so the overlap shows in the two shades mixed.
 -->
+<script lang="ts" module>
+  /** A rectangle of cells, first and last row and column. */
+  export type Box = { r0: number; c0: number; r1: number; c1: number }
+</script>
+
 <script lang="ts">
   type Shades = { card: string; overlay: string; overlap: string }
 
@@ -22,16 +27,24 @@
     overlaid?: boolean
     /** An overlay on its own, drawn see-through, for laying over something else (as it slides onto a card). */
     seeThrough?: boolean
-    /** Counted rows, with the running count shown at the row's end. */
-    counted?: ReadonlyMap<number, number>
-    /** Rows that can be tapped to count them. */
-    countable?: ReadonlySet<number>
-    onRowTap?: (row: number) => void
+    /** Selected cells, as "row:column". */
+    selected?: ReadonlySet<string>
+    /** Which cells can be selected: the overlap. */
+    selectable?: (row: number, column: number) => boolean
+    /**
+     * Selecting cells: a tap toggles one; a drag adds every selectable cell in its
+     * rectangle. Turns the square into a surface to tap and drag on.
+     */
+    onSelect?: (cells: [number, number][], how: 'toggle' | 'add') => void
+    /** A tap or a drag that found nothing it could select. */
+    onRefuse?: () => void
+    /** A drag rectangle drawn from outside (Watch mode's), in cells. */
+    dragging?: Box | null
     /** Tapping a strip to shade it: a card's rows, or an overlay's columns when there's no card. */
     onStripTap?: (strip: number) => void
     /** Strips the third hint points at. */
     pulse?: ReadonlySet<number>
-    /** Faded back, as a card that isn't being counted. */
+    /** Faded back, as a card that isn't being shaded. */
     faded?: boolean
     label?: string
   }
@@ -46,9 +59,11 @@
     shadedColumns = [],
     overlaid = false,
     seeThrough = false,
-    counted = new Map(),
-    countable = new Set(),
-    onRowTap,
+    selected = new Set(),
+    selectable = () => false,
+    onSelect,
+    onRefuse,
+    dragging = null,
     onStripTap,
     pulse = new Set(),
     faded = false,
@@ -66,10 +81,71 @@
   const overlayAlone = $derived(!rows && columns > 0 && !seeThrough)
   const showOverlay = $derived(columns > 0 && (!rows || overlaid))
   const range = (n: number) => Array.from({ length: n }, (_, i) => i)
-  const badgeSize = $derived(Math.min(rowH * 0.62, 9))
+
+  // ——— Selecting cells by tapping or dragging ———
+  let svg: SVGSVGElement
+  let drag = $state<{ pointer: number; from: [number, number]; to: [number, number] } | null>(null)
+
+  /** The cell under a pointer, held to the square's edges so a drag stays on this card. */
+  function cellAt(event: PointerEvent): [number, number] {
+    const box = svg.getBoundingClientRect()
+    const x = ((event.clientX - box.left) / box.width) * 100 - X
+    const y = ((event.clientY - box.top) / box.height) * 100 - X
+    const clamp = (v: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(v)))
+    return [clamp(y / rowH, rows), clamp(x / colW, columns)]
+  }
+
+  const boxOf = (a: [number, number], b: [number, number]): Box => ({
+    r0: Math.min(a[0], b[0]),
+    c0: Math.min(a[1], b[1]),
+    r1: Math.max(a[0], b[0]),
+    c1: Math.max(a[1], b[1]),
+  })
+
+  function down(event: PointerEvent) {
+    if (!onSelect || drag || !event.isPrimary) return
+    event.preventDefault()
+    svg.setPointerCapture(event.pointerId)
+    const cell = cellAt(event)
+    drag = { pointer: event.pointerId, from: cell, to: cell }
+  }
+
+  function move(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) return
+    drag = { ...drag, to: cellAt(event) }
+  }
+
+  function up(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) return
+    const { from, to } = drag
+    drag = null
+    if (from[0] === to[0] && from[1] === to[1]) {
+      return selectable(from[0], from[1]) ? onSelect?.([from], 'toggle') : onRefuse?.()
+    }
+    const b = boxOf(from, to)
+    const cells: [number, number][] = []
+    for (let r = b.r0; r <= b.r1; r++) for (let c = b.c0; c <= b.c1; c++) if (selectable(r, c)) cells.push([r, c])
+    if (cells.length) onSelect?.(cells, 'add')
+    else onRefuse?.()
+  }
+
+  const shownBox = $derived(drag ? boxOf(drag.from, drag.to) : dragging)
+  const pickedCells = $derived([...selected].map((k) => k.split(':').map(Number) as [number, number]))
 </script>
 
-<svg class="square" class:faded viewBox="0 0 100 100" role="img" aria-label={label}>
+<svg
+  class="square"
+  class:faded
+  class:picking={!!onSelect}
+  viewBox="0 0 100 100"
+  role="img"
+  aria-label={label}
+  bind:this={svg}
+  onpointerdown={down}
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={() => (drag = null)}
+>
   <defs>
     <clipPath id={`clip-${uid}`}><rect x={X} y={X} width={SIZE} height={SIZE} rx="4" /></clipPath>
   </defs>
@@ -125,13 +201,22 @@
     <rect class="edge" x={X} y={X} width={SIZE} height={SIZE} rx="4" />
   {/if}
 
-  <!-- Counted rows: an outline and the running count at the row's end. -->
-  {#each [...counted] as [r, n] (r)}
-    <rect class="counted" x={X + 0.8} y={X + r * rowH + 0.8} width={SIZE - 1.6} height={rowH - 1.6} rx="1.5" />
-    <text class="badge" x={X + SIZE - 2.5} y={X + (r + 0.5) * rowH} font-size={badgeSize}>{n}</text>
+  <!-- Selected cells, and the rectangle being dragged. -->
+  {#each pickedCells as [r, c] (`${r}:${c}`)}
+    <rect class="picked" x={X + c * colW + 0.9} y={X + r * rowH + 0.9} width={colW - 1.8} height={rowH - 1.8} rx="1.2" />
   {/each}
+  {#if shownBox}
+    <rect
+      class="box"
+      x={X + shownBox.c0 * colW}
+      y={X + shownBox.r0 * rowH}
+      width={(shownBox.c1 - shownBox.c0 + 1) * colW}
+      height={(shownBox.r1 - shownBox.r0 + 1) * rowH}
+      rx="1.5"
+    />
+  {/if}
 
-  <!-- Tap targets laid over everything: strips to shade, or rows to count. -->
+  <!-- Tap targets laid over everything: strips to shade. -->
   {#if onStripTap}
     {#if rows}
       {#each range(rows) as r (r)}
@@ -170,26 +255,6 @@
         />
       {/each}
     {/if}
-  {:else if onRowTap}
-    {#each range(rows) as r (r)}
-      {#if countable.has(r)}
-        <rect
-          class="tap count"
-          class:done={counted.has(r)}
-          x={X}
-          y={X + r * rowH}
-          width={SIZE}
-          height={rowH}
-          role="button"
-          tabindex="-1"
-          aria-label={`Row ${r + 1}`}
-          onpointerdown={(e) => {
-            e.preventDefault()
-            onRowTap(r)
-          }}
-        />
-      {/if}
-    {/each}
   {/if}
 </svg>
 
@@ -263,21 +328,25 @@
     mix-blend-mode: normal;
   }
 
-  .counted {
-    fill: none;
-    stroke: var(--accent);
-    stroke-width: 1.2;
+  /* Touch drags select cells instead of scrolling the page. */
+  .picking {
+    touch-action: none;
+    cursor: pointer;
   }
 
-  .badge {
-    fill: var(--ink);
-    font-family: var(--font);
-    font-weight: 700;
-    text-anchor: end;
-    dominant-baseline: central;
-    paint-order: stroke;
-    stroke: #fff;
-    stroke-width: 1.8px;
+  .picked {
+    fill: #ffffff59;
+    stroke: var(--accent);
+    stroke-width: 1.3;
+    pointer-events: none;
+  }
+
+  .box {
+    fill: #ffffff26;
+    stroke: var(--ink);
+    stroke-width: 0.8;
+    stroke-dasharray: 2 1.4;
+    pointer-events: none;
   }
 
   .tap {
@@ -289,11 +358,6 @@
   @media (hover: hover) {
     .tap:hover {
       fill: #ffffff40;
-    }
-
-    .tap.count.done:hover {
-      fill: transparent;
-      cursor: default;
     }
   }
 

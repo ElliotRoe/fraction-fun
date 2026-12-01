@@ -5,7 +5,7 @@
   // and shade them, cut and shade the overlay, slide it onto every card, then count the
   // cells of one card (the denominator) and the overlap across every card (the numerator).
   // The student page shows one of these for each problem in the set, in turn.
-  import AreaSquare from './AreaSquare.svelte'
+  import AreaSquare, { type Box } from './AreaSquare.svelte'
   import Confetti from './Confetti.svelte'
   import ProductIsland, { type ProductHighlight } from './ProductIsland.svelte'
   import Stepper from './Stepper.svelte'
@@ -71,9 +71,14 @@
   let overlayCut = $state(false)
   let overlayShaded = $state(new Set<number>())
   let slid = $state(false)
-  /** Counted rows, "card:row" → the running count when it was tapped. */
-  let countedAll = $state(new Map<string, number>())
-  let countedOverlap = $state(new Map<string, number>())
+  /** Count all: the number the student has typed. */
+  let typed = $state('')
+  /** Count overlap: the selected cells, as "card:row:column". */
+  let selected = $state(new Set<string>())
+  /** Watch mode's drag across one card's overlap, as it grows. */
+  let watchDrag = $state<{ card: number; box: Box } | null>(null)
+  /** The number a wrong Count all was given, for its hint. */
+  let missedWith = $state<number | undefined>()
   let attempts = $state(0)
   let wobble = $state(false)
   let busy = $state(false)
@@ -84,9 +89,8 @@
 
   const at = (s: ProductStep) => PRODUCT_STEPS.indexOf(s)
   const range = (n: number) => Array.from({ length: n }, (_, i) => i)
-  const key = (c: number, r: number) => `${c}:${r}`
 
-  const hint = $derived(productHint(problem, step, attempts))
+  const hint = $derived(productHint(problem, step, attempts, missedWith))
   const target = $derived(productTarget(problem, step))
 
   const highlight: ProductHighlight = $derived(
@@ -107,16 +111,25 @@
     return c === LAST && card.numerator ? cardShaded : new Set()
   }
 
-  /** The rows Count overlap counts: each card's shaded rows, card by card, top down. */
-  const overlapRows = $derived(range(CARDS).flatMap((c) => [...shadedOn(c)].sort((a, b) => a - b).map((r) => [c, r] as const)))
+  const cellKey = (c: number, r: number, col: number) => `${c}:${r}:${col}`
+  const sorted = (set: Set<number>) => [...set].sort((a, b) => a - b)
 
-  /** Count all is right once one whole card's rows are counted, and no more. */
-  const fullCard = $derived(range(CARDS).some((c) => range(card.denominator).every((r) => countedAll.has(key(c, r)))))
-  const allCounted = $derived(
-    step === 'countAll' ? fullCard : step === 'countOverlap' ? countedOverlap.size === overlapRows.length : true,
+  /** A cell is in the overlap when its row is shaded on its card and its column on the overlay. */
+  const isOverlap = (c: number, r: number, col: number) => shadedOn(c).has(r) && overlayShaded.has(col)
+
+  /** Every overlap cell, card by card, top down, left to right. */
+  const overlapCells = $derived(
+    range(CARDS).flatMap((c) => sorted(shadedOn(c)).flatMap((r) => sorted(overlayShaded).map((col) => [c, r, col] as const))),
   )
-  const cellsAll = $derived(countedAll.size * overlay.denominator)
-  const cellsOverlap = $derived(countedOverlap.size * overlay.numerator)
+
+  /** Count all needs a number typed; Count overlap stops until every overlap cell is selected. */
+  const allCounted = $derived(
+    step === 'countAll' ? typed !== '' : step === 'countOverlap' ? selected.size === overlapCells.length : true,
+  )
+
+  /** Card `c`'s selected cells, as "row:column". */
+  const selectedOn = (c: number) =>
+    new Set([...selected].filter((k) => k.startsWith(`${c}:`)).map((k) => k.slice(k.indexOf(':') + 1)))
 
   function promptFor(s: ProductStep): string {
     const name = (d: number, n = 2) => (d === 1 ? 'wholes' : fractionName(d, n))
@@ -142,19 +155,10 @@
         : step === 'overlayShade'
           ? 'Tap or click the strips to shade.'
           : step === 'countAll'
-            ? 'Tap or click each row of one card to count its cells.'
+            ? 'Type how many cells make one card.'
             : step === 'countOverlap'
-              ? 'Tap or click each row of the overlap to count it.'
+              ? 'Tap the overlap cells, or drag across a block of them.'
               : '',
-  )
-
-  /** "3 rows of 4 = 12" while counting. */
-  const countMath = $derived(
-    step === 'countAll' && countedAll.size
-      ? `${countedAll.size} ${countedAll.size === 1 ? 'row' : 'rows'} of ${overlay.denominator} = ${cellsAll}`
-      : step === 'countOverlap' && countedOverlap.size
-        ? `${countedOverlap.size} ${countedOverlap.size === 1 ? 'row' : 'rows'} of ${overlay.numerator} = ${cellsOverlap}`
-        : '',
   )
 
   const pulse = $derived.by((): 'minus' | 'plus' | null => {
@@ -187,6 +191,7 @@
     if (run !== epoch) return
     attempts = 0
     hintShown = false
+    missedWith = undefined
     step = nextStepAfter(step)
     autoplaying = false
     pushStep(step)
@@ -237,8 +242,10 @@
     showAnswer = false
     confetti?.clear()
     const b = at(back)
-    if (b <= at('countOverlap')) countedOverlap = new Map()
-    if (b <= at('countAll')) countedAll = new Map()
+    watchDrag = null
+    missedWith = undefined
+    if (b <= at('countOverlap')) selected = new Set()
+    if (b <= at('countAll')) typed = ''
     if (b <= at('slide')) slid = false
     if (b <= at('overlayShade')) overlayShaded = new Set()
     if (b <= at('overlayStrips')) overlayCut = false
@@ -263,6 +270,10 @@
     hintShown = true
     clearTimeout(hintTimer)
     hintTimer = setTimeout(() => (hintShown = false), HINT_SECONDS * 1000)
+    shake()
+  }
+
+  function shake() {
     if (reduceMotion) return
     wobble = false
     requestAnimationFrame(() => (wobble = true))
@@ -348,41 +359,77 @@
     advance(reduceMotion ? 300 : SLIDE_GAP * (CARDS - 1) + 1000)
   }
 
-  function countRow(c: number, r: number) {
-    const counted = step === 'countAll' ? countedAll : countedOverlap
-    const k = key(c, r)
-    if (counted.has(k)) return play('limit', { volume: 0.4 })
-    const size = step === 'countAll' ? overlay.denominator : overlay.numerator
-    const next = new Map(counted)
-    next.set(k, (counted.size + 1) * size)
-    if (step === 'countAll') countedAll = next
-    else countedOverlap = next
-    play('pop', { rate: Math.min(1.8, 0.9 + next.size * 0.04) })
+  /** Count overlap: a tap toggles one cell; a drag adds a rectangle of them. */
+  function select(c: number, cells: [number, number][], how: 'toggle' | 'add') {
+    const next = new Set(selected)
+    for (const [r, col] of cells) {
+      const k = cellKey(c, r, col)
+      if (how === 'toggle' && next.has(k)) next.delete(k)
+      else next.add(k)
+    }
+    const grew = next.size > selected.size
+    selected = next
+    if (grew) play('pop', { rate: Math.min(1.8, 0.9 + next.size * 0.02) })
+    else stepDown(0)
   }
 
-  /** Watch mode and the keyboard: Count all goes down the first card; Count overlap card by card. */
-  const uncountedRows = $derived(
-    step === 'countAll'
-      ? range(card.denominator)
-          .filter((r) => !countedAll.has(key(0, r)))
-          .map((r) => [0, r] as const)
-      : overlapRows.filter(([c, r]) => !countedOverlap.has(key(c, r))),
-  )
+  /** A tap or a drag that found no overlap cell. */
+  function refuse() {
+    play('limit', { volume: 0.4 })
+    shake()
+  }
 
-  function countNext() {
-    const next = uncountedRows[0]
+  /** The keyboard: select the next overlap cell. */
+  function selectNext() {
+    const next = overlapCells.find(([c, r, col]) => !selected.has(cellKey(c, r, col)))
     if (!next) return play('limit')
-    countRow(next[0], next[1])
+    select(next[0], [[next[1], next[2]]], 'add')
+  }
+
+  /** Puts the cursor in the count box once it's on screen, opening a phone's number pad. */
+  function focusOnStart(node: HTMLInputElement, on: boolean) {
+    if (on) setTimeout(() => node.focus({ preventScroll: true }), 450)
+  }
+
+  /** Count all: digits only, three at most. */
+  function onType(event: Event & { currentTarget: HTMLInputElement }) {
+    typed = event.currentTarget.value.replace(/\D/g, '').slice(0, 3)
+    event.currentTarget.value = typed
   }
 
   function doneCounting() {
     if (!allCounted) return
-    if (step === 'countAll' && countedAll.size !== card.denominator) {
-      // Rows counted on more than one card: start the count again.
-      countedAll = new Map()
-      return miss()
+    if (step === 'countAll') {
+      const n = Number(typed)
+      if (n !== target) {
+        missedWith = n
+        return miss()
+      }
+      play('success', { volume: 0.4 })
     }
     advance(200)
+  }
+
+  // ——— Watch mode's drags ———
+  const cardsToSelect = () => range(CARDS).filter((c) => overlapCells.some(([cc, r, col]) => cc === c && !selected.has(cellKey(c, r, col))))
+
+  /** Drags from the top-left of card `c`'s overlap to its bottom-right, then selects it. */
+  async function dragCard(c: number) {
+    const run = epoch
+    const cells = overlapCells.filter(([cc]) => cc === c).map(([, r, col]) => [r, col] as [number, number])
+    if (!cells.length) return
+    const rs = cells.map(([r]) => r)
+    const cs = cells.map(([, col]) => col)
+    const [r0, r1, c0, c1] = [Math.min(...rs), Math.max(...rs), Math.min(...cs), Math.max(...cs)]
+    const steps = Math.max(r1 - r0, c1 - c0)
+    for (let i = 0; i <= steps; i++) {
+      if (run !== epoch) return
+      watchDrag = { card: c, box: { r0, c0, r1: Math.min(r1, r0 + i), c1: Math.min(c1, c0 + i) } }
+      await wait(reduceMotion ? 0 : 110)
+    }
+    if (run !== epoch) return
+    watchDrag = null
+    select(c, cells, 'add')
   }
 
   // ——— Answer ———
@@ -439,8 +486,9 @@
       confirm: act,
       shaded: () => (step === 'cardShade' ? cardShaded.size : overlayShaded.size),
       shadeNext,
-      uncounted: () => uncountedRows.length,
-      countNext,
+      type: (text) => (typed = text),
+      cardsToSelect,
+      dragCard,
       start,
       next,
       wait,
@@ -450,6 +498,8 @@
 
   function onKey(event: KeyboardEvent) {
     if (busy || autoplaying || (event.repeat && event.key === 'Enter')) return
+    // The count box handles its own keys.
+    if ((event.target as Element).closest?.('input')) return
     const more = ['+', '=', 'ArrowRight', 'ArrowUp'].includes(event.key)
     const less = ['-', '_', 'ArrowLeft', 'ArrowDown'].includes(event.key)
     if (more || less) {
@@ -457,7 +507,7 @@
       if (watch) return
       if (step === 'cards' || step === 'cardStrips' || step === 'overlayStrips') change(more ? 1 : -1)
       else if (step === 'cardShade' || step === 'overlayShade') (more ? shadeNext : unshadeLast)()
-      else if ((step === 'countAll' || step === 'countOverlap') && more) countNext()
+      else if (step === 'countOverlap' && more) selectNext()
     } else if (event.key === 'Enter' || event.key === ' ') {
       if ((event.target as Element).closest?.('button, a, input, [role="button"]')) return
       event.preventDefault()
@@ -545,14 +595,18 @@
     const overlayX = cardsW + apart
     const overlayY = (cardsH - S) / 2
     const width = overlayX + S
+    // Slide! brings the cards and the overlay together in the middle: the cards move right
+    // by half the space between them, the overlay left by the other half.
+    const meet = (overlayX - (cardsW - S)) / 2
+    const shift = slid ? meet : 0
     const spots = range(n).map((c) => ({ x: (c % columns) * (S + gap), y: Math.floor(c / columns) * (S + gap) }))
     const zoomBoth = Math.min(1, stageWidth / (width + apart), stageHeight / cardsH)
     const views: Record<View, { zoom: number; x: number; y: number; lens: number }> = {
-      cards: { zoom: zoomCards, x: cardsW / 2, y: cardsH / 2, lens: (cardsW + apart * 1.2) * zoomCards + 2 * LENS_FADE },
+      cards: { zoom: zoomCards, x: cardsW / 2 + shift, y: cardsH / 2, lens: (cardsW + apart * 1.2) * zoomCards + 2 * LENS_FADE },
       overlay: { zoom: 1, x: overlayX + S / 2, y: cardsH / 2, lens: S + apart * 1.2 + 2 * LENS_FADE },
       both: { zoom: zoomBoth, x: width / 2, y: cardsH / 2, lens: stageWidth + 2 * LENS_FADE },
     }
-    return { S, spots, overlayX, overlayY, views }
+    return { S, spots, shift, meet, overlayX, overlayY, views }
   })
 
   const camera = $derived(stage.views[VIEWS[step]])
@@ -635,11 +689,11 @@
             style={`transform: scale(${camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)`}
           >
             {#each range(shownCards) as c (c)}
-              {@const counting = step === 'countAll' || step === 'countOverlap'}
               {@const spot = stage.spots[c]}
               <div
-                class="square"
-                style={`left: ${spot.x}px; top: ${spot.y}px; width: ${stage.S}px; height: ${stage.S}px`}
+                class="square card"
+                class:glide={measured && !reduceMotion}
+                style={`left: ${spot.x}px; top: ${spot.y}px; width: ${stage.S}px; height: ${stage.S}px; transform: translateX(${stage.shift}px)`}
                 in:scale={{ start: 0.7, duration: 250 }}
               >
                 <AreaSquare
@@ -650,17 +704,11 @@
                   columns={landed ? overlayColumns : 0}
                   shadedColumns={overlayShaded}
                   overlaid={landed}
-                  counted={new Map(
-                    [...(step === 'countAll' ? countedAll : step === 'countOverlap' ? countedOverlap : new Map<string, number>())]
-                      .filter(([k]) => k.startsWith(`${c}:`))
-                      .map(([k, n]) => [Number(k.split(':')[1]), n]),
-                  )}
-                  countable={step === 'countAll'
-                    ? new Set(range(cardRows))
-                    : step === 'countOverlap'
-                      ? shadedOn(c)
-                      : new Set()}
-                  onRowTap={counting && !watch && !busy ? (r) => countRow(c, r) : undefined}
+                  selected={step === 'countOverlap' ? selectedOn(c) : new Set()}
+                  selectable={(r, col) => isOverlap(c, r, col)}
+                  onSelect={step === 'countOverlap' && !watch && !busy ? (cells, how) => select(c, cells, how) : undefined}
+                  onRefuse={refuse}
+                  dragging={step === 'countOverlap' && watchDrag?.card === c ? watchDrag.box : null}
                   onStripTap={step === 'cardShade' && c === LAST && !watch && !busy ? toggleStrip : undefined}
                   pulse={step === 'cardShade' && c === LAST ? pulseStrips : new Set()}
                   faded={step === 'cardShade' && c !== LAST}
@@ -677,7 +725,7 @@
                   class="square copy"
                   class:moving={slid}
                   aria-hidden="true"
-                  style={`left: ${stage.overlayX}px; top: ${stage.overlayY}px; width: ${stage.S}px; height: ${stage.S}px; --to-x: ${spot.x - stage.overlayX}px; --to-y: ${spot.y - stage.overlayY}px; --delay: ${c * SLIDE_GAP}ms`}
+                  style={`left: ${stage.overlayX}px; top: ${stage.overlayY}px; width: ${stage.S}px; height: ${stage.S}px; --to-x: ${spot.x + stage.meet - stage.overlayX}px; --to-y: ${spot.y - stage.overlayY}px; --delay: ${c * SLIDE_GAP}ms`}
                 >
                   <AreaSquare {shades} columns={overlayColumns} shadedColumns={overlayShaded} seeThrough />
                 </div>
@@ -704,11 +752,6 @@
           </div>
         </div>
       </div>
-      {#if countMath}
-        {#key countMath}
-          <p class="math-bubble" in:scale={{ start: 0.85, duration: 200 }}>{countMath}</p>
-        {/key}
-      {/if}
     </section>
   {/if}
 
@@ -751,11 +794,29 @@
         {#key shaded}<span class="number">{shaded}</span>{/key}
         <span class="label">{d === 1 ? (shaded === 1 ? 'whole' : 'wholes') : fractionName(d, shaded)} shaded</span>
       </div>
-    {:else if step === 'countAll' || step === 'countOverlap'}
-      {@const cells = step === 'countAll' ? cellsAll : cellsOverlap}
+    {:else if step === 'countAll'}
+      <label class="picked typed">
+        <input
+          value={typed}
+          inputmode="numeric"
+          pattern="[0-9]*"
+          autocomplete="off"
+          readonly={watch}
+          aria-label="Cells in one card"
+          use:focusOnStart={!watch}
+          oninput={onType}
+          onkeydown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            confirm()
+          }}
+        />
+        <span class="label">cells in one whole</span>
+      </label>
+    {:else if step === 'countOverlap'}
       <div class="picked" aria-live="polite">
-        {#key cells}<span class="number">{cells}</span>{/key}
-        <span class="label">{cells === 1 ? 'cell' : 'cells'}</span>
+        {#key selected.size}<span class="number">{selected.size}</span>{/key}
+        <span class="label">{selected.size === 1 ? 'cell' : 'cells'} selected</span>
       </div>
     {:else if step === 'slide'}
       <div class="picked" aria-hidden="true"><span class="number">&nbsp;</span><span class="label">&nbsp;</span></div>
@@ -998,6 +1059,11 @@
     transition: width 0.9s cubic-bezier(0.65, 0, 0.35, 1);
   }
 
+  /* The cards' half of the meeting, in step with the first copy of the overlay. */
+  .card.glide {
+    transition: transform 0.65s cubic-bezier(0.5, 0, 0.25, 1);
+  }
+
   .square {
     position: absolute;
   }
@@ -1041,22 +1107,6 @@
     80% {
       transform: rotate(1deg);
     }
-  }
-
-  .math-bubble {
-    position: absolute;
-    left: 0;
-    right: 0;
-    width: max-content;
-    bottom: 2px;
-    margin: 0 auto;
-    padding: 6px 20px;
-    border-radius: 999px;
-    background: #fff;
-    box-shadow: 0 6px 20px #2b2b3a26;
-    font: 700 clamp(18px, 2.2vw, 26px) / 1.2 var(--font);
-    color: var(--accent);
-    white-space: nowrap;
   }
 
   .control {
@@ -1192,6 +1242,28 @@
     line-height: 1;
     min-height: 76px;
     align-content: center;
+  }
+
+  /* Count all's box: a number, typed. */
+  .typed input {
+    width: 3.4ch;
+    padding: 4px 8px;
+    border: 3px solid var(--ink);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--ink);
+    text-align: center;
+    font: 700 52px/1 var(--font);
+    caret-color: var(--accent);
+  }
+
+  .typed input:focus-visible {
+    outline: 4px solid #ffd23f;
+    outline-offset: 2px;
+  }
+
+  .typed .label {
+    margin-top: 6px;
   }
 
   .picked .number {

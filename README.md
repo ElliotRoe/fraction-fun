@@ -50,14 +50,14 @@ For 2 1/3 × 3/4 (the mixed number is always the cards, whichever side it's writ
 2. **Cards** (mixed and whole numbers only): −/+ lays out cards, one per whole and one for the fraction part. **Lay out!** The whole cards fill in.
 3. **Card strips**: −/+ previews the strips on every card. **Cut!**
 4. **Card shade** (not for a whole number): tap strips on the last card. **Shade!**
-5. **Overlay strips**: the see-through overlay on its own, −/+ for its vertical strips. **Cut!**
+5. **Overlay strips**: the camera pans right to the see-through overlay, which lies beside the cards; −/+ for its vertical strips. **Cut!**
 6. **Overlay shade**: tap its strips. **Shade!**
-7. **Slide**: a copy of the overlay slides onto each card in turn. **Slide!**
-8. **Count all**: tap each row of one card; each tap adds a row of cells (4, 8, 12). Counting rows on more than one card gets "A whole is one card." and starts the count again. **Done!**
-9. **Count overlap**: tap each overlap row across every card (3, 6 … 21). **Done!**
+7. **Slide**: the camera zooms out to show the cards and the overlay together. **Slide!** brings them together in the middle: the cards move right as a copy of the overlay comes left onto each card in turn.
+8. **Count all**: type how many cells make one card into the box. Typing every card's cells gets "A whole is one card." **Done!** (or Enter)
+9. **Count overlap**: tap overlap cells to select them (tap again to unselect), or drag across a block of them to select every overlap cell inside it. Other cells can't be selected. **Done!** appears once every overlap cell, across every card, is selected.
 10. **Answer**: 2 1/3 × 3/4 = 7/3 × 3/4 = 21/12 = 1 9/12, with 7 × 3 = 21 and 3 × 4 = 12. Nothing is simplified. **Next!**
 
-The cards are laid out to fit the screen (two by two on a phone). The same hints, Watch mode and Back button work as in Fraction of a whole.
+The cards and the overlay lie side by side on one stage, and each step points a camera at part of it (the `VIEWS` table in `ProductProblem.svelte`); the cards are laid out to fit the screen (two by two on a phone). The same hints, Watch mode and Back button work as in Fraction of a whole; Watch mode types the count, and drags across each card's overlap in turn.
 
 ## Development
 
