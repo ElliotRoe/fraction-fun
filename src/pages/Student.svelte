@@ -9,6 +9,7 @@
   import BrandBox from '../components/BrandBox.svelte'
   import Confetti from '../components/Confetti.svelte'
   import FractionProblem from '../components/FractionProblem.svelte'
+  import ProductProblem from '../components/ProductProblem.svelte'
   import SiteChrome from '../components/SiteChrome.svelte'
   import {
     decodeStudent,
@@ -20,13 +21,14 @@
     type Activity,
   } from '../lib/activity'
   import type { Problem } from '../lib/problem'
+  import type { Product } from '../lib/product'
   import { newSeed, seeded } from '../lib/random'
   import { play, preloadSounds } from '../lib/sound'
 
   preloadSounds()
 
   let activity = $state<Activity | null>(null)
-  let problems = $state<Problem[]>([])
+  let problems = $state<Problem[] | Product[]>([])
   let broken = $state(false)
   /** The problem being worked, from 0; the set's length is the end screen. */
   let index = $state(0)
@@ -55,7 +57,7 @@
       url.searchParams.set('s', String(seed))
       history.replaceState(history.state, '', url)
     }
-    problems = studentProblems(found, random)
+    problems = found.kind === 'multiplying' ? studentProblems(found, random) : studentProblems(found, random)
     const p = Number(params.get('p'))
     index = Number.isInteger(p) && p >= 1 ? Math.min(p - 1, problems.length) : 0
     // The end screen has its own history entry; a problem's page makes its own.
@@ -100,8 +102,19 @@
 
 {#if activity && !finished}
   {#key index}
+    {#if activity.kind === 'multiplying'}
+      <ProductProblem
+        problem={problems[index] as Product}
+        colours={activity.colours}
+        watch={activity.mode === 'watch'}
+        {index}
+        {total}
+        title={activity.title.trim()}
+        onNext={next}
+      />
+    {:else}
     <FractionProblem
-      problem={problems[index]}
+      problem={problems[index] as Problem}
       item={itemFor(activity.item, index)}
       watch={activity.mode === 'watch'}
       {index}
@@ -109,6 +122,7 @@
       title={activity.title.trim()}
       onNext={next}
     />
+    {/if}
   {/key}
 {:else if activity}
   <main class="end">

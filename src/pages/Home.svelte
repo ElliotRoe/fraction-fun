@@ -12,10 +12,11 @@
     store,
     type SavedActivity,
   } from '../lib/activities.svelte'
-  import { displayTitle, isReady, studentLink } from '../lib/activity'
+  import AreaSquare from '../components/AreaSquare.svelte'
+  import { displayTitle, isProblem, isReady, studentLink } from '../lib/activity'
   import { ITEM_WORDS } from '../lib/items'
   import { KINDS, kind, type KindName } from '../lib/kinds'
-  import { isValidProblem } from '../lib/problem'
+  import { COLOURS, shades } from '../lib/product'
 
   const activities = $derived(sortedActivities())
 
@@ -25,20 +26,27 @@
   let choosing = $state(false)
   const create = (name: KindName) => open(createActivity(name))
 
-  /** A card's problems, written out: "1/4 of 20, 3/4 of 24". */
-  const written = (a: SavedActivity, count?: number) =>
-    a.problems
-      .filter(isValidProblem)
-      .slice(0, count)
-      .map((p) => `${p.numerator}/${p.denominator} of ${p.whole}`)
-      .join(', ')
+  /** A card's problems, written out: "1/4 of 20, 3/4 of 24" or "2/3 × 3/4, 2 1/3 × 1/2". */
+  function written(a: SavedActivity, count?: number): string {
+    const ok = (_: unknown, i: number) => isProblem(a, i)
+    const rows =
+      a.kind === 'multiplying'
+        ? a.problems.filter(ok).map((p) => `${p.a.trim()} × ${p.b.trim()}`)
+        : a.problems.filter(ok).map((p) => `${p.numerator}/${p.denominator} of ${p.whole}`)
+    return rows.slice(0, count).join(', ')
+  }
 
   /** A card's second line: what kind, how many problems, on what, worked how. */
   function summary(a: SavedActivity): string {
     const n = a.problems.length
-    const item = a.item === 'mixed' ? 'Mixed foods' : ITEM_WORDS[a.item].label
+    const look =
+      a.kind === 'multiplying'
+        ? `${COLOURS[a.colours.card].label} and ${COLOURS[a.colours.overlay].label.toLowerCase()}`
+        : a.item === 'mixed'
+          ? 'Mixed foods'
+          : ITEM_WORDS[a.item].label
     const mode = a.mode === 'watch' ? 'Watch' : 'Interactive'
-    return `${kind(a.kind).title} · ${n} ${n === 1 ? 'problem' : 'problems'} · ${item} · ${mode}${a.perStudent ? ' · different for each student' : ''}`
+    return `${kind(a.kind).title} · ${n} ${n === 1 ? 'problem' : 'problems'} · ${look} · ${mode}${a.perStudent ? ' · different for each student' : ''}`
   }
 
   // A few toppings on each card's picture.
@@ -119,8 +127,8 @@
     <div>
       <h1>Your activities</h1>
       <p class="lede">
-        Each activity is a set of fraction problems, worked step by step with a food cut into equal groups,
-        and shared with students as a link. They’re saved in this browser.
+        Each activity is a set of fraction problems, worked step by step with food cut into equal groups or
+        cards and see-through overlays, and shared with students as a link. They’re saved in this browser.
       </p>
     </div>
     <div class="top-actions">
@@ -177,7 +185,11 @@
       <li class="card">
         <a class="open" href={`/edit/${encodeURIComponent(a.id)}`}>
           <span class="thumb" aria-hidden="true">
-            <Donut item={a.item === 'mixed' ? 'donut' : a.item} groups={1} chopped sprinkles={sample} />
+            {#if a.kind === 'multiplying'}
+              <AreaSquare rows={3} shadedRows={[0, 1]} columns={4} shadedColumns={[0, 1, 2]} overlaid shades={shades(a.colours)} />
+            {:else}
+              <Donut item={a.item === 'mixed' ? 'donut' : a.item} groups={1} chopped sprinkles={sample} />
+            {/if}
           </span>
           <span class="text">
             <span class="title">{displayTitle(a)}</span>

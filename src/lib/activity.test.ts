@@ -10,7 +10,7 @@ import {
   newActivity,
   studentProblems,
   toStored,
-  type Activity,
+  type FractionActivity,
 } from './activity'
 import { backupFileName, makeBackup, readBackup, restoreBackup, type KeyValueStore } from './backup'
 import { DEFAULT_PLAN, fitRange, makeProblems, MAX_PROBLEMS, parsePlan, planFits, SET_SIZE } from './plan'
@@ -20,8 +20,8 @@ import { routeFor } from './route'
 
 const params = (query: string) => new URLSearchParams(query)
 
-const activity = (changes: Partial<Activity> = {}): Activity => ({
-  ...newActivity('fractionOfWhole', seeded(1)),
+const activity = (changes: Partial<FractionActivity> = {}): FractionActivity => ({
+  ...(newActivity('fractionOfWhole', seeded(1)) as FractionActivity),
   ...changes,
 })
 
@@ -136,7 +136,7 @@ describe('the student link', () => {
     const back = await decodeStudent(text)
     expect(back?.problems).toEqual(a.problems)
     expect(back?.title).toBe('Quarters')
-    expect(back?.item).toBe('cheese')
+    expect(back?.kind === 'fractionOfWhole' && back.item).toBe('cheese')
   })
 
   it('carries the settings only with Randomize per student', async () => {

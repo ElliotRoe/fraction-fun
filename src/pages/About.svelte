@@ -10,10 +10,12 @@
     <p class="lede">
       Fraction Fun is fraction practice that teachers make as activities and share with students as
       links. In <strong>Fraction of a whole</strong>, students find a fraction of a number by cutting a
-      donut, a pizza or another food into equal groups and sharing out its toppings.
+      donut, a pizza or another food into equal groups and sharing out its toppings. In
+      <strong>Multiplying fractions</strong>, they shade cards, slide a see-through overlay onto them and
+      count the cells, as with a set of fraction cards and transparencies.
     </p>
     <p>
-      Make an activity on the home page: choose its problems, the food they’re worked on, and whether
+      Make an activity on the home page: choose its kind and problems, how they look, and whether
       students work each step or watch it played. Then copy the student link and paste it wherever your
       class finds its work. Activities are saved in your browser, and the link carries the whole
       activity, so there’s nothing to sign up for.

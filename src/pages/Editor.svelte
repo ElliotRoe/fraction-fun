@@ -1,32 +1,47 @@
 <script lang="ts">
-  // The editor: one activity's title, problem settings, problems, item and mode, and its
-  // student link. Every change is saved as it happens. Changing a setting or pressing
+  // The editor: one activity's title, problem settings, problems, item (or for
+  // Multiplying fractions, its card and overlay colours) and mode, and its student link. Every change is saved as it happens. Changing a setting or pressing
   // New problems makes a new set, asking first if the problems were edited by hand;
   // How many adds problems to the end or takes them off the end.
   import { tick } from 'svelte'
+  import AreaSquare from '../components/AreaSquare.svelte'
   import Donut, { type LandedSprinkle } from '../components/Donut.svelte'
   import Modal from '../components/Modal.svelte'
   import Page from '../components/Page.svelte'
   import { getActivity, saveActivity, snapshot } from '../lib/activities.svelte'
-  import { displayTitle, isReady, studentLink, type ItemChoice } from '../lib/activity'
+  import {
+    addProblems,
+    displayTitle,
+    fits,
+    isReady,
+    remakeProblems,
+    studentLink,
+    type ItemChoice,
+  } from '../lib/activity'
   import { ITEM_WORDS, ITEMS } from '../lib/items'
   import { kind } from '../lib/kinds'
-  import {
-    DENOMINATOR_LIMITS,
-    fitRange,
-    makeProblems,
-    MAX_PROBLEMS,
-    planFits,
-    WHOLE_LIMITS,
-    type Plan,
-    type Range,
-  } from '../lib/plan'
+  import { DENOMINATOR_LIMITS, fitRange, MAX_PROBLEMS, WHOLE_LIMITS, type Range } from '../lib/plan'
   import { answerOf, isValidProblem, problemIssues, type Problem, type ProblemField } from '../lib/problem'
+  import {
+    asMixed,
+    COLOUR_NAMES,
+    COLOURS,
+    parseRow,
+    productIssues,
+    productOf,
+    shades,
+    type Colour,
+    type ProductRow,
+  } from '../lib/product'
+  import { PRODUCT_DENOMINATOR_LIMITS, WHOLE_CARD_LIMITS, type ProductPlan } from '../lib/productPlan'
 
   let { id }: { id: string } = $props()
 
   // svelte-ignore state_referenced_locally
   const activity = getActivity(id)
+  // An activity never changes kind, so each kind's view of it is fixed.
+  const fa = activity?.kind === 'fractionOfWhole' ? activity : undefined
+  const pa = activity?.kind === 'multiplying' ? activity : undefined
 
   // ——— saving and the student link ———
 
@@ -91,41 +106,54 @@
     resetKey += 1
   }
 
-  /** A new set from `plan`, the same size as now. */
-  function remake(plan: Plan) {
+  /** Changes the settings, then makes a new set from them, the same size as now. */
+  function remake(change: () => void = () => {}) {
     if (!activity) return
-    activity.plan = plan
-    nothingFits = !planFits(plan)
+    change()
+    nothingFits = !fits(activity)
     if (!nothingFits) {
-      activity.problems = makeProblems(plan, activity.problems.length || 1)
+      remakeProblems(activity, activity.problems.length || 1)
       activity.edited = false
     }
     save()
   }
 
-  function setRange(key: 'denominators' | 'wholes', from: number, to: number) {
-    if (!activity) return
-    const range = fitRange([from, to], key === 'denominators' ? DENOMINATOR_LIMITS : WHOLE_LIMITS)
-    const plan = { ...activity.plan, [key]: range }
-    replacing(() => remake(plan))
+  /** A settings change that makes a new set, asking first if there are hand edits. */
+  function changeSettings(change: () => void) {
+    replacing(() => remake(change))
     resetKey += 1
+  }
+
+  function setRange(key: 'denominators' | 'wholes', from: number, to: number) {
+    if (!fa) return
+    const range = fitRange([from, to], key === 'denominators' ? DENOMINATOR_LIMITS : WHOLE_LIMITS)
+    changeSettings(() => (fa.plan = { ...fa.plan, [key]: range }))
+  }
+
+  type ProductRangeKey = 'cardDenominators' | 'overlayDenominators' | 'wholeCards'
+
+  function setProductRange(key: ProductRangeKey, from: number, to: number) {
+    if (!pa) return
+    const range = fitRange([from, to], key === 'wholeCards' ? WHOLE_CARD_LIMITS : PRODUCT_DENOMINATOR_LIMITS)
+    changeSettings(() => (pa.plan = { ...pa.plan, [key]: range }))
   }
 
   function setUnitOnly(on: boolean) {
     if (!activity) return
-    const plan = { ...activity.plan, unitOnly: on }
-    replacing(() => remake(plan))
-    resetKey += 1
+    changeSettings(() => (activity.plan = { ...activity.plan, unitOnly: on } as typeof activity.plan))
+  }
+
+  function setMixed(on: boolean) {
+    if (!pa) return
+    changeSettings(() => (pa.plan = { ...pa.plan, mixed: on }))
   }
 
   function setCount(n: number) {
     if (!activity || !Number.isFinite(n)) return
     const count = Math.min(MAX_PROBLEMS, Math.max(1, Math.round(n)))
     const now = activity.problems.length
-    if (count > now) {
-      const more = makeProblems(activity.plan, count - now)
-      if (more.length) activity.problems.push(...more)
-    } else activity.problems.splice(count)
+    if (count > now) addProblems(activity, count - now)
+    else activity.problems.splice(count)
     resetKey += 1
     save()
   }
@@ -135,25 +163,41 @@
   const FIELDS: ProblemField[] = ['numerator', 'denominator', 'whole']
 
   function setField(index: number, field: ProblemField, text: string) {
-    if (!activity) return
-    activity.problems[index][field] = text.trim() === '' ? NaN : Number(text)
-    activity.edited = true
+    if (!fa) return
+    fa.problems[index][field] = text.trim() === '' ? NaN : Number(text)
+    fa.edited = true
     save()
   }
 
   function useWhole(index: number, whole: number) {
-    if (!activity) return
-    activity.problems[index].whole = whole
-    activity.edited = true
+    if (!fa) return
+    fa.problems[index].whole = whole
+    fa.edited = true
     save()
+  }
+
+  /** A Multiplying fractions row's side, as typed: "2 1/3", "3" or "2/3". */
+  function setSide(index: number, side: keyof ProductRow, text: string) {
+    if (!pa) return
+    pa.problems[index][side] = text
+    pa.edited = true
+    save()
+  }
+
+  /** The product as the row's answer: "21/12 = 1 9/12". */
+  function productAnswer(row: ProductRow): string {
+    const p = parseRow(row)
+    if (!p) return ''
+    const { numerator, denominator } = productOf(p)
+    const mixed = asMixed(numerator, denominator)
+    return `${numerator}/${denominator}${mixed ? ` = ${mixed}` : ''}`
   }
 
   let rows: HTMLOListElement | undefined = $state()
 
   async function add() {
     if (!activity || activity.problems.length >= MAX_PROBLEMS) return
-    const [made] = makeProblems(activity.plan, 1)
-    activity.problems.push(made ?? { numerator: NaN, denominator: NaN, whole: NaN })
+    addProblems(activity, 1)
     activity.edited = true
     save()
     await tick()
@@ -175,8 +219,14 @@
   const label = (choice: ItemChoice) => (choice === 'mixed' ? 'Mixed' : ITEM_WORDS[choice].label)
 
   function setItem(choice: ItemChoice) {
-    if (!activity) return
-    activity.item = choice
+    if (!fa) return
+    fa.item = choice
+    save()
+  }
+
+  function setColour(which: 'card' | 'overlay', colour: Colour) {
+    if (!pa) return
+    pa.colours = { ...pa.colours, [which]: colour }
     save()
   }
 
@@ -194,7 +244,7 @@
   const issuesFor = (problem: Problem) => problemIssues(problem)
 </script>
 
-{#snippet rangeRow(name: string, key: 'denominators' | 'wholes', range: Range, limits: Range, help: string)}
+{#snippet rangeRow(name: string, set: (from: number, to: number) => void, range: Range, limits: Range, help: string)}
   <div class="range-row" role="group" aria-label={name}>
     <span class="range-name">{name}</span>
     <span class="range-boxes">
@@ -206,7 +256,7 @@
         max={limits[1]}
         aria-label={`${name}, from`}
         value={range[0]}
-        onchange={(event) => setRange(key, Number(event.currentTarget.value), range[1])}
+        onchange={(event) => set(Number(event.currentTarget.value), range[1])}
       />
       <span class="to">to</span>
       <input
@@ -217,7 +267,7 @@
         max={limits[1]}
         aria-label={`${name}, to`}
         value={range[1]}
-        onchange={(event) => setRange(key, range[0], Number(event.currentTarget.value))}
+        onchange={(event) => set(range[0], Number(event.currentTarget.value))}
       />
     </span>
     <span class="range-help">{help}</span>
@@ -277,20 +327,37 @@
         <!-- What the problems are: changing one makes a new set. -->
         <div class="group">
           {#key resetKey}
-            {@render rangeRow(
-              'Denominator',
-              'denominators',
-              activity.plan.denominators,
-              DENOMINATOR_LIMITS,
-              `How many equal groups, ${DENOMINATOR_LIMITS[0]} to ${DENOMINATOR_LIMITS[1]}.`,
-            )}
-            {@render rangeRow(
-              'Whole',
-              'wholes',
-              activity.plan.wholes,
-              WHOLE_LIMITS,
-              `What’s shared, up to ${WHOLE_LIMITS[1]}. Only wholes that split evenly are used.`,
-            )}
+            {#if fa}
+              {@render rangeRow(
+                'Denominator',
+                (from, to) => setRange('denominators', from, to),
+                fa.plan.denominators,
+                DENOMINATOR_LIMITS,
+                `How many equal groups, ${DENOMINATOR_LIMITS[0]} to ${DENOMINATOR_LIMITS[1]}.`,
+              )}
+              {@render rangeRow(
+                'Whole',
+                (from, to) => setRange('wholes', from, to),
+                fa.plan.wholes,
+                WHOLE_LIMITS,
+                `What’s shared, up to ${WHOLE_LIMITS[1]}. Only wholes that split evenly are used.`,
+              )}
+            {:else if pa}
+              {@render rangeRow(
+                'Card denominator',
+                (from, to) => setProductRange('cardDenominators', from, to),
+                pa.plan.cardDenominators,
+                PRODUCT_DENOMINATOR_LIMITS,
+                `How many strips the cards are cut into, ${PRODUCT_DENOMINATOR_LIMITS[0]} to ${PRODUCT_DENOMINATOR_LIMITS[1]}.`,
+              )}
+              {@render rangeRow(
+                'Overlay denominator',
+                (from, to) => setProductRange('overlayDenominators', from, to),
+                pa.plan.overlayDenominators,
+                PRODUCT_DENOMINATOR_LIMITS,
+                `How many strips the overlay is cut into, ${PRODUCT_DENOMINATOR_LIMITS[0]} to ${PRODUCT_DENOMINATOR_LIMITS[1]}.`,
+              )}
+            {/if}
             <label class="switch-row">
               <input
                 type="checkbox"
@@ -301,9 +368,38 @@
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-text">
                 <strong>Unit fractions only</strong>
-                Every numerator is 1: ¼ of 20, ⅓ of 12.
+                {#if pa}
+                  Every numerator is 1: ⅓ × ¼, 2 ½ × ⅓.
+                {:else}
+                  Every numerator is 1: ¼ of 20, ⅓ of 12.
+                {/if}
               </span>
             </label>
+            {#if pa}
+              <label class="switch-row">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={pa.plan.mixed}
+                  onchange={(event) => setMixed(event.currentTarget.checked)}
+                />
+                <span class="switch" aria-hidden="true"></span>
+                <span class="switch-text">
+                  <strong>Mixed numbers</strong>
+                  The cards are a mixed number, like 2 ⅓: whole cards and one more for its fraction. Card denominator 1
+                  makes whole numbers, like 3.
+                </span>
+              </label>
+              {#if pa.plan.mixed}
+                {@render rangeRow(
+                  'Whole cards',
+                  (from, to) => setProductRange('wholeCards', from, to),
+                  pa.plan.wholeCards,
+                  WHOLE_CARD_LIMITS,
+                  `How many fully shaded cards come before the fraction, ${WHOLE_CARD_LIMITS[0]} to ${WHOLE_CARD_LIMITS[1]}.`,
+                )}
+              {/if}
+            {/if}
           {/key}
           {#if nothingFits}
             <p class="note" role="status">No problems fit these settings. These are the problems from before.</p>
@@ -311,16 +407,17 @@
         </div>
 
         <!-- How students work them. -->
+        {#if fa}
         <fieldset class="group choice">
           <legend>Item</legend>
           <div class="items">
             {#each CHOICES as choice (choice)}
-              <label class="item" class:on={activity.item === choice}>
+              <label class="item" class:on={fa.item === choice}>
                 <input
                   type="radio"
                   name="item"
                   value={choice}
-                  checked={activity.item === choice}
+                  checked={fa.item === choice}
                   onchange={() => setItem(choice)}
                 />
                 {#if choice === 'mixed'}
@@ -336,10 +433,44 @@
               </label>
             {/each}
           </div>
-          {#if activity.item === 'mixed'}
+          {#if fa.item === 'mixed'}
             <p class="help">Each problem is on the next food in turn: donut, pizza, cookie, cake, watermelon, cheese.</p>
           {/if}
         </fieldset>
+        {:else if pa}
+          {@const mix = shades(pa.colours)}
+          {#each [['card', 'Card colour'], ['overlay', 'Overlay colour']] as const as [which, name] (which)}
+            <fieldset class="group choice">
+              <legend>{name}</legend>
+              <div class="swatches">
+                {#each COLOUR_NAMES as colour (colour)}
+                  <label class="swatch" class:on={pa.colours[which] === colour} title={COLOURS[colour].label}>
+                    <input
+                      type="radio"
+                      name={which}
+                      value={colour}
+                      checked={pa.colours[which] === colour}
+                      onchange={() => setColour(which, colour)}
+                    />
+                    <span class="chip" style={`background: ${COLOURS[colour].hex}`} aria-hidden="true"></span>
+                    <span class="visually-hidden">{COLOURS[colour].label}</span>
+                  </label>
+                {/each}
+              </div>
+            </fieldset>
+          {/each}
+          <div class="group preview">
+            <span class="thumb big" aria-hidden="true">
+              <AreaSquare rows={3} shadedRows={[0, 1]} columns={4} shadedColumns={[0, 1, 2]} overlaid shades={mix} />
+            </span>
+            <p class="help">
+              <span class="key" style={`background: ${mix.card}`}></span> Card
+              <span class="key" style={`background: ${mix.overlay}`}></span> Overlay
+              <span class="key" style={`background: ${mix.overlap}`}></span> Overlap, the two mixed. Pick the colours your
+              class’s set uses.
+            </p>
+          </div>
+        {/if}
 
         <fieldset class="group choice">
           <legend>Mode</legend>
@@ -391,7 +522,7 @@
                 />
               {/key}
             </label>
-            <button type="button" class="btn-ghost" onclick={() => activity && replacing(() => remake(activity.plan))}>
+            <button type="button" class="btn-ghost" onclick={() => replacing(() => remake())}>
               <svg viewBox="0 0 24 24" aria-hidden="true"
                 ><rect x="4" y="4" width="16" height="16" rx="3" /><circle cx="9" cy="9" r="1" class="dot" /><circle
                   cx="15"
@@ -409,7 +540,8 @@
         {/if}
 
         <ol class="rows" bind:this={rows}>
-          {#each activity.problems as problem, i (i)}
+          {#if fa}
+          {#each fa.problems as problem, i (i)}
             {@const issues = issuesFor(problem)}
             <li class="row" class:faulty={issues.length > 0}>
               <span class="n" aria-hidden="true">{i + 1}</span>
@@ -431,7 +563,7 @@
                 type="button"
                 class="remove"
                 aria-label={`Remove problem ${i + 1}`}
-                disabled={activity.problems.length <= 1}
+                disabled={fa.problems.length <= 1}
                 onclick={() => remove(i)}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
@@ -455,6 +587,47 @@
               {/if}
             </li>
           {/each}
+          {:else if pa}
+            {#each pa.problems as row, i (i)}
+              {@const issues = productIssues(row)}
+              <li class="row" class:faulty={issues.length > 0}>
+                <span class="n" aria-hidden="true">{i + 1}</span>
+                <span class="sentence" role="group" aria-label={`Problem ${i + 1}`}>
+                  <span>What is</span>
+                  {@render side(i, row, 'a', 'First number', issues)}
+                  <span>×</span>
+                  {@render side(i, row, 'b', 'Second number', issues)}
+                  <span>?</span>
+                </span>
+                <span class="answer">
+                  {#if !issues.length}= <strong>{productAnswer(row)}</strong>{/if}
+                </span>
+                <button
+                  type="button"
+                  class="remove"
+                  aria-label={`Remove problem ${i + 1}`}
+                  disabled={pa.problems.length <= 1}
+                  onclick={() => remove(i)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+                </button>
+                {#if issues.length}
+                  <div class="issues" role="alert">
+                    {#each issues as issue (issue.side + issue.message)}
+                      <p class="issue">
+                        {issue.message}
+                        {#if issue.suggestion && issue.side !== 'both'}
+                          {@const fix = issue.suggestion}
+                          {@const where = issue.side}
+                          Try <button type="button" class="suggestion" onclick={() => setSide(i, where, fix)}>{fix}</button>
+                        {/if}
+                      </p>
+                    {/each}
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          {/if}
         </ol>
         {#if activity.problems.length < MAX_PROBLEMS}
           <button type="button" class="add" onclick={add}>
@@ -476,6 +649,23 @@
     </Modal>
   {/if}
 {/if}
+
+{#snippet side(index: number, row: ProductRow, name: keyof ProductRow, label: string, issues: { side: string }[])}
+  {@const bad = issues.some((issue) => issue.side === name || issue.side === 'both')}
+  <input
+    class="num factor"
+    class:invalid={bad}
+    type="text"
+    inputmode="text"
+    autocomplete="off"
+    spellcheck="false"
+    placeholder="2/3"
+    aria-label={`Problem ${index + 1}: ${label}`}
+    aria-invalid={bad ? 'true' : undefined}
+    value={row[name]}
+    oninput={(event) => setSide(index, name, event.currentTarget.value)}
+  />
+{/snippet}
 
 {#snippet field(index: number, problem: Problem, name: ProblemField, label: string, issues: { field: ProblemField }[])}
   {@const bad = issues.some((issue) => issue.field === name)}
@@ -1070,6 +1260,78 @@
   .add:hover {
     border-color: var(--go);
     color: var(--go);
+  }
+
+  .num.factor {
+    width: 96px;
+    font-size: 20px;
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .swatch {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  .swatch .chip {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px #2b2b3a33;
+  }
+
+  .swatch.on {
+    border-color: var(--ink);
+  }
+
+  .swatch:has(input:focus-visible) {
+    outline: 3px solid #ffd23f;
+    outline-offset: 2px;
+  }
+
+  .preview {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .thumb.big {
+    flex: none;
+    width: 76px;
+    height: 76px;
+  }
+
+  .key {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin: 0 2px 0 6px;
+    border-radius: 3px;
+    vertical-align: -1px;
+    box-shadow: inset 0 0 0 1px #2b2b3a33;
+  }
+
+  .key:first-child {
+    margin-left: 0;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .dialog-actions {

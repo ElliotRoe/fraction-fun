@@ -1,0 +1,1096 @@
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import { fly, scale } from 'svelte/transition'
+  // One Multiplying fractions problem, worked through its steps: lay out the cards, cut
+  // and shade them, cut and shade the overlay, slide it onto every card, then count the
+  // cells of one card (the denominator) and the overlap across every card (the numerator).
+  // The student page shows one of these for each problem in the set, in turn.
+  import AreaSquare from './AreaSquare.svelte'
+  import Confetti from './Confetti.svelte'
+  import ProductIsland, { type ProductHighlight } from './ProductIsland.svelte'
+  import Stepper from './Stepper.svelte'
+  import { fractionName } from '../lib/problem'
+  import {
+    answerLines,
+    cardCount,
+    hasWholes,
+    MAX_DENOMINATOR,
+    MAX_WHOLE_CARDS,
+    productOf,
+    roles,
+    shades as shadesOf,
+    type Colours,
+    type Product,
+  } from '../lib/product'
+  import {
+    PRODUCT_STEPS,
+    playProductStep,
+    productHint,
+    productTarget,
+    stepsFor,
+    type ProductStep,
+  } from '../lib/productSteps'
+  import { isMuted, play, setMuted, stepDown, stepUp, swoosh, unlockAudio } from '../lib/sound'
+
+  type Props = {
+    problem: Product
+    colours: Colours
+    /** Watch mode: no −/+ or taps; each press plays the next step by itself. */
+    watch: boolean
+    /** This problem's place in the set, from 0, and how many there are. */
+    index: number
+    total: number
+    /** The activity's title, shown with "Problem 2 of 5" on the question. */
+    title?: string
+    /** Next! on the answer: on to the next problem, or the end screen after the last. */
+    onNext: () => void
+  }
+
+  const props: Props = $props()
+  // A problem's props don't change: the student page makes a new one for each problem.
+  const { problem, colours, watch, index, total, title = '', onNext } = untrack(() => props)
+  const shades = shadesOf(colours)
+  const { card, overlay } = roles(problem)
+  const STEPS = stepsFor(problem)
+  const CARDS = cardCount(card)
+  /** The card the fraction part is shaded on: the last one (or the only one). */
+  const LAST = CARDS - 1
+  const product = productOf(problem)
+  const lines = answerLines(problem)
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  let step = $state<ProductStep>('question')
+  /** How many cards are laid out (Cards step), and whether Lay out! has been pressed. */
+  let cards = $state(hasWholes(card) ? 1 : CARDS)
+  let laidOut = $state(!hasWholes(card))
+  let cardRows = $state(1)
+  let cardCut = $state(false)
+  /** Strips shaded on the last card. */
+  let cardShaded = $state(new Set<number>())
+  let overlayColumns = $state(1)
+  let overlayCut = $state(false)
+  let overlayShaded = $state(new Set<number>())
+  let slid = $state(false)
+  /** Counted rows, "card:row" → the running count when it was tapped. */
+  let countedAll = $state(new Map<string, number>())
+  let countedOverlap = $state(new Map<string, number>())
+  let attempts = $state(0)
+  let wobble = $state(false)
+  let busy = $state(false)
+  let autoplaying = $state(false)
+  let muted = $state(isMuted())
+  let showAnswer = $state(false)
+  let confetti: Confetti | undefined = $state()
+
+  const at = (s: ProductStep) => PRODUCT_STEPS.indexOf(s)
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i)
+  const key = (c: number, r: number) => `${c}:${r}`
+
+  const hint = $derived(productHint(problem, step, attempts))
+  const target = $derived(productTarget(problem, step))
+
+  const highlight: ProductHighlight = $derived(
+    (
+      {
+        cards: 'cardWhole',
+        cardStrips: 'cardDenominator',
+        cardShade: 'cardNumerator',
+        overlayStrips: 'overlayDenominator',
+        overlayShade: 'overlayNumerator',
+      } as Partial<Record<ProductStep, ProductHighlight>>
+    )[step] ?? null,
+  )
+
+  /** Rows shaded on card `c` as it stands: every row of a whole card once laid out, the student's on the last. */
+  function shadedOn(c: number): Set<number> {
+    if (c < card.whole) return laidOut ? new Set(range(cardRows)) : new Set()
+    return c === LAST && card.numerator ? cardShaded : new Set()
+  }
+
+  /** The rows Count overlap counts: each card's shaded rows, card by card, top down. */
+  const overlapRows = $derived(range(CARDS).flatMap((c) => [...shadedOn(c)].sort((a, b) => a - b).map((r) => [c, r] as const)))
+
+  /** Count all is right once one whole card's rows are counted, and no more. */
+  const fullCard = $derived(range(CARDS).some((c) => range(card.denominator).every((r) => countedAll.has(key(c, r)))))
+  const allCounted = $derived(
+    step === 'countAll' ? fullCard : step === 'countOverlap' ? countedOverlap.size === overlapRows.length : true,
+  )
+  const cellsAll = $derived(countedAll.size * overlay.denominator)
+  const cellsOverlap = $derived(countedOverlap.size * overlay.numerator)
+
+  function promptFor(s: ProductStep): string {
+    const name = (d: number, n = 2) => (d === 1 ? 'wholes' : fractionName(d, n))
+    return {
+      question: '',
+      cards: 'How many cards do we need?',
+      cardStrips: `How many strips is each card cut into?`,
+      cardShade: `How many ${name(card.denominator)} do we shade?`,
+      overlayStrips: 'How many strips is the overlay cut into?',
+      overlayShade: `How many ${name(overlay.denominator)} do we shade?`,
+      slide: CARDS > 1 ? 'Slide the overlay onto every card.' : 'Slide the overlay onto the card.',
+      countAll: 'How many cells make one whole?',
+      countOverlap: 'How many cells are in the overlap?',
+      answer: '',
+    }[s]
+  }
+
+  const instruction = $derived(
+    watch
+      ? ''
+      : step === 'cardShade'
+        ? `Tap or click the strips to shade${hasWholes(card) ? ' on the last card' : ''}.`
+        : step === 'overlayShade'
+          ? 'Tap or click the strips to shade.'
+          : step === 'countAll'
+            ? 'Tap or click each row of one card to count its cells.'
+            : step === 'countOverlap'
+              ? 'Tap or click each row of the overlap to count it.'
+              : '',
+  )
+
+  /** "3 rows of 4 = 12" while counting. */
+  const countMath = $derived(
+    step === 'countAll' && countedAll.size
+      ? `${countedAll.size} ${countedAll.size === 1 ? 'row' : 'rows'} of ${overlay.denominator} = ${cellsAll}`
+      : step === 'countOverlap' && countedOverlap.size
+        ? `${countedOverlap.size} ${countedOverlap.size === 1 ? 'row' : 'rows'} of ${overlay.numerator} = ${cellsOverlap}`
+        : '',
+  )
+
+  const pulse = $derived.by((): 'minus' | 'plus' | null => {
+    if (!hint?.pulse || target === null) return null
+    const value = step === 'cards' ? cards : step === 'cardStrips' ? cardRows : overlayColumns
+    return value < target ? 'plus' : 'minus'
+  })
+
+  /** On the third hint, the strips to tap: unshaded ones when too few, shaded ones when too many. */
+  const pulseStrips = $derived.by(() => {
+    if (!hint?.pulse || (step !== 'cardShade' && step !== 'overlayShade')) return new Set<number>()
+    const [shaded, strips, want] =
+      step === 'cardShade' ? [cardShaded, cardRows, card.numerator] : [overlayShaded, overlayColumns, overlay.numerator]
+    const tooFew = shaded.size < want
+    return new Set(range(strips).filter((s) => shaded.has(s) !== tooFew))
+  })
+
+  function wait(ms: number) {
+    return new Promise<void>((resolve) => setTimeout(resolve, ms))
+  }
+
+  function nextStepAfter(s: ProductStep): ProductStep {
+    return STEPS[Math.min(STEPS.indexOf(s) + 1, STEPS.length - 1)]
+  }
+
+  async function advance(delay = 0, sound: 'whoosh' | 'intro' = 'whoosh') {
+    busy = true
+    const run = epoch
+    await wait(delay)
+    if (run !== epoch) return
+    attempts = 0
+    hintShown = false
+    step = nextStepAfter(step)
+    autoplaying = false
+    pushStep(step)
+    play(sound, { volume: sound === 'intro' ? 0.8 : 0.35 })
+    busy = false
+    if (step === 'answer') celebrate()
+  }
+
+  // ——— Browser history ———
+  // Each step gets its own history entry, so Back returns to the step before. Forward
+  // is ignored, because a later step can't be rebuilt from the address alone.
+  let epoch = 0
+
+  function urlFor(s: ProductStep) {
+    const url = new URL(location.href)
+    if (s === 'question') url.searchParams.delete('step')
+    else url.searchParams.set('step', s)
+    return url
+  }
+
+  function pushStep(s: ProductStep) {
+    history.pushState({ step: s, p: index }, '', urlFor(s))
+  }
+
+  // A refresh always starts from the question.
+  history.replaceState({ step: 'question', p: index }, '', urlFor('question'))
+
+  let leaving = false
+
+  function onHistory(event: PopStateEvent) {
+    if ((event.state?.p ?? 0) !== index) return
+    const back: ProductStep = STEPS.includes(event.state?.step) ? event.state.step : 'question'
+    if (leaving && back === 'question') {
+      leaving = false
+      return onNext()
+    }
+    if (STEPS.indexOf(back) > STEPS.indexOf(step)) history.back()
+    else if (back !== step) goBackTo(back)
+  }
+
+  /** Puts everything back as it was when `back` began. */
+  function goBackTo(back: ProductStep) {
+    epoch += 1
+    busy = false
+    autoplaying = false
+    attempts = 0
+    hintShown = false
+    showAnswer = false
+    confetti?.clear()
+    const b = at(back)
+    if (b <= at('countOverlap')) countedOverlap = new Map()
+    if (b <= at('countAll')) countedAll = new Map()
+    if (b <= at('slide')) slid = false
+    if (b <= at('overlayShade')) overlayShaded = new Set()
+    if (b <= at('overlayStrips')) overlayCut = false
+    if (b < at('overlayStrips')) overlayColumns = 1
+    if (b <= at('cardShade')) cardShaded = new Set()
+    if (b <= at('cardStrips')) cardCut = false
+    if (b < at('cardStrips')) cardRows = 1
+    if (b <= at('cards')) laidOut = !hasWholes(card)
+    if (back === 'question') cards = hasWholes(card) ? 1 : CARDS
+    step = back
+    play('whoosh', { volume: 0.35 })
+  }
+
+  // ——— Hints ———
+  const HINT_SECONDS = 4
+  let hintShown = $state(false)
+  let hintTimer = 0
+
+  function miss() {
+    attempts += 1
+    play('wrong')
+    hintShown = true
+    clearTimeout(hintTimer)
+    hintTimer = setTimeout(() => (hintShown = false), HINT_SECONDS * 1000)
+    if (reduceMotion) return
+    wobble = false
+    requestAnimationFrame(() => (wobble = true))
+    setTimeout(() => (wobble = false), 520)
+  }
+
+  // ——— the steps ———
+  function start() {
+    unlockAudio()
+    advance(0, 'intro')
+  }
+
+  /** −/+ on Cards, Card strips and Overlay strips. */
+  function change(delta: number) {
+    const [value, max] =
+      step === 'cards' ? [cards, MAX_WHOLE_CARDS + 1] : step === 'cardStrips' ? [cardRows, MAX_DENOMINATOR] : [overlayColumns, MAX_DENOMINATOR]
+    const next = value + delta
+    if (next < 1 || next > max) return play('limit')
+    if (step === 'cards') cards = next
+    else if (step === 'cardStrips') cardRows = next
+    else overlayColumns = next
+    if (delta > 0) stepUp(next - 1)
+    else stepDown(next - 1)
+  }
+
+  const value = () => (step === 'cards' ? cards : step === 'cardStrips' ? cardRows : overlayColumns)
+
+  function layOut() {
+    if (cards !== CARDS) return miss()
+    laidOut = true
+    play('pop')
+    advance(700)
+  }
+
+  function cut() {
+    if (step === 'cardStrips' ? cardRows !== card.denominator : overlayColumns !== overlay.denominator) return miss()
+    if (step === 'cardStrips') cardCut = true
+    else overlayCut = true
+    play('chop')
+    advance(800)
+  }
+
+  function toggleStrip(strip: number) {
+    const shaded = new Set(step === 'cardShade' ? cardShaded : overlayShaded)
+    if (shaded.has(strip)) {
+      shaded.delete(strip)
+      stepDown(shaded.size)
+    } else {
+      shaded.add(strip)
+      play('pop')
+    }
+    if (step === 'cardShade') cardShaded = shaded
+    else overlayShaded = shaded
+  }
+
+  /** Watch mode and the keyboard: shade the next strip from the top (or the left). */
+  function shadeNext() {
+    const [shaded, strips] = step === 'cardShade' ? [cardShaded, cardRows] : [overlayShaded, overlayColumns]
+    const next = range(strips).find((s) => !shaded.has(s))
+    if (next === undefined) return play('limit')
+    toggleStrip(next)
+  }
+
+  function unshadeLast() {
+    const shaded = step === 'cardShade' ? cardShaded : overlayShaded
+    const last = [...shaded].sort((a, b) => b - a)[0]
+    if (last === undefined) return play('limit')
+    toggleStrip(last)
+  }
+
+  function shade() {
+    const [shaded, want] = step === 'cardShade' ? [cardShaded, card.numerator] : [overlayShaded, overlay.numerator]
+    if (shaded.size !== want) return miss()
+    play('success', { volume: 0.4 })
+    advance(600)
+  }
+
+  async function slide() {
+    busy = true
+    slid = true
+    const gap = reduceMotion ? 0 : 260
+    for (let c = 0; c < CARDS; c++) setTimeout(() => swoosh(0.5, 1 + c * 0.08), c * gap)
+    advance(gap * (CARDS - 1) + 900)
+  }
+
+  function countRow(c: number, r: number) {
+    const counted = step === 'countAll' ? countedAll : countedOverlap
+    const k = key(c, r)
+    if (counted.has(k)) return play('limit', { volume: 0.4 })
+    const size = step === 'countAll' ? overlay.denominator : overlay.numerator
+    const next = new Map(counted)
+    next.set(k, (counted.size + 1) * size)
+    if (step === 'countAll') countedAll = next
+    else countedOverlap = next
+    play('pop', { rate: Math.min(1.8, 0.9 + next.size * 0.04) })
+  }
+
+  /** Watch mode and the keyboard: Count all goes down the first card; Count overlap card by card. */
+  const uncountedRows = $derived(
+    step === 'countAll'
+      ? range(card.denominator)
+          .filter((r) => !countedAll.has(key(0, r)))
+          .map((r) => [0, r] as const)
+      : overlapRows.filter(([c, r]) => !countedOverlap.has(key(c, r))),
+  )
+
+  function countNext() {
+    const next = uncountedRows[0]
+    if (!next) return play('limit')
+    countRow(next[0], next[1])
+  }
+
+  function doneCounting() {
+    if (!allCounted) return
+    if (step === 'countAll' && countedAll.size !== card.denominator) {
+      // Rows counted on more than one card: start the count again.
+      countedAll = new Map()
+      return miss()
+    }
+    advance(200)
+  }
+
+  // ——— Answer ———
+  async function celebrate() {
+    const run = epoch
+    await wait(500)
+    if (run !== epoch) return
+    play('success')
+    play('cheer', { volume: 0.7 })
+    confetti?.burst({ few: reduceMotion })
+    showAnswer = true
+  }
+
+  function next() {
+    play('click')
+    const steps = STEPS.indexOf(step)
+    if (steps > 0) {
+      leaving = true
+      history.go(-steps)
+    } else onNext()
+  }
+
+  // ——— Controls ———
+  function confirm() {
+    if (busy || autoplaying) return
+    if (watch) return watchStep()
+    if (step === 'question') start()
+    else if (step === 'cards') layOut()
+    else if (step === 'cardStrips' || step === 'overlayStrips') cut()
+    else if (step === 'cardShade' || step === 'overlayShade') shade()
+    else if (step === 'slide') slide()
+    else if (step === 'countAll' || step === 'countOverlap') doneCounting()
+    else next()
+  }
+
+  /** The step's own action, as a student's press of its button would run it. */
+  function act() {
+    if (step === 'question') start()
+    else if (step === 'cards') layOut()
+    else if (step === 'cardStrips' || step === 'overlayStrips') cut()
+    else if (step === 'cardShade' || step === 'overlayShade') shade()
+    else if (step === 'slide') slide()
+    else if (step === 'countAll' || step === 'countOverlap') doneCounting()
+  }
+
+  // ——— Watch mode ———
+  function watchStep() {
+    const run = epoch
+    if (step !== 'question' && step !== 'answer') autoplaying = true
+    if (step === 'question') unlockAudio()
+    void playProductStep(step, problem, {
+      value,
+      change,
+      confirm: act,
+      shaded: () => (step === 'cardShade' ? cardShaded.size : overlayShaded.size),
+      shadeNext,
+      uncounted: () => uncountedRows.length,
+      countNext,
+      start,
+      next,
+      wait,
+      current: () => run === epoch,
+    })
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (busy || autoplaying || (event.repeat && event.key === 'Enter')) return
+    const more = ['+', '=', 'ArrowRight', 'ArrowUp'].includes(event.key)
+    const less = ['-', '_', 'ArrowLeft', 'ArrowDown'].includes(event.key)
+    if (more || less) {
+      event.preventDefault()
+      if (watch) return
+      if (step === 'cards' || step === 'cardStrips' || step === 'overlayStrips') change(more ? 1 : -1)
+      else if (step === 'cardShade' || step === 'overlayShade') (more ? shadeNext : unshadeLast)()
+      else if ((step === 'countAll' || step === 'countOverlap') && more) countNext()
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      if ((event.target as Element).closest?.('button, a, input, [role="button"]')) return
+      event.preventDefault()
+      confirm()
+    }
+  }
+
+  function toggleMute() {
+    muted = !muted
+    setMuted(muted)
+    if (!muted) play('click')
+  }
+
+  const LABELS: Record<ProductStep, string> = {
+    question: 'Start!',
+    cards: 'Lay out!',
+    cardStrips: 'Cut!',
+    cardShade: 'Shade!',
+    overlayStrips: 'Cut!',
+    overlayShade: 'Shade!',
+    slide: 'Slide!',
+    countAll: 'Done!',
+    countOverlap: 'Done!',
+    answer: 'Next!',
+  }
+  const confirmLabel = $derived(watch && (step === 'countAll' || step === 'countOverlap') ? 'Count!' : LABELS[step])
+  const goHidden = $derived(
+    (step === 'answer' && !showAnswer) || (watch ? autoplaying : (step === 'countAll' || step === 'countOverlap') && !allCounted),
+  )
+
+  // ——— Laying the cards out to fit ———
+  let stageWidth = $state(0)
+  let stageHeight = $state(0)
+  const GAP = 14
+  /** The overlay steps show the overlay on its own; every other step shows the cards. */
+  const overlayStage = $derived(step === 'overlayStrips' || step === 'overlayShade')
+  const shownCards = $derived(step === 'cards' ? cards : CARDS)
+  const layout = $derived.by(() => {
+    const n = overlayStage ? 1 : shownCards
+    let best = { columns: 1, size: 0 }
+    for (let columns = 1; columns <= n; columns++) {
+      const lines = Math.ceil(n / columns)
+      const size = Math.min((stageWidth - (columns - 1) * GAP) / columns, (stageHeight - (lines - 1) * GAP) / lines)
+      if (size > best.size) best = { columns, size }
+    }
+    return { columns: best.columns, size: Math.max(0, Math.min(best.size, 520)) }
+  })
+
+  const shownSteps = STEPS.slice(1)
+</script>
+
+<svelte:window onkeydown={onKey} onpopstate={onHistory} />
+
+<main class="app" class:started={step !== 'question'}>
+  <ProductIsland
+    {problem}
+    mode={step === 'question' ? 'full' : step === 'answer' ? 'answer' : 'pinned'}
+    {highlight}
+    answer={step === 'answer' ? product : null}
+  />
+  <Confetti bind:this={confetti} />
+
+  <button class="mute" onclick={toggleMute} aria-label={muted ? 'Turn sound on' : 'Turn sound off'}>
+    {#if muted}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 9l5 6M21 9l-5 6" class="line" /></svg>
+    {:else}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" class="line" /></svg>
+    {/if}
+  </button>
+
+  <a class="settings" href="/" aria-label="Teacher home: make your own activity">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  </a>
+
+  {#if step === 'question' && (total > 1 || title)}
+    <header class="set-label">
+      {#if title}<p class="title">{title}</p>{/if}
+      {#if total > 1}<p class="count">Problem {index + 1} of {total}</p>{/if}
+    </header>
+  {/if}
+
+  {#if step !== 'question'}
+    <div class="where" class:gone={step === 'answer'}>
+      {#if total > 1}
+        <p class="progress">Problem {index + 1} of {total}</p>
+      {/if}
+      <ol class="dots" aria-label="Steps">
+        {#each shownSteps as s, i (s)}
+          <li class:done={STEPS.indexOf(step) > i + 1} class:current={step === s}></li>
+        {/each}
+      </ol>
+    </div>
+
+    <section class="prompt" aria-live="polite">
+      {#key step}
+        <h2 class:blank={step === 'answer'} in:fly={{ y: 24, duration: 400, delay: 150 }}>{promptFor(step) || ' '}</h2>
+      {/key}
+    </section>
+
+    <section class="stage" in:scale={{ start: 0.6, duration: 500, delay: 200 }}>
+      <div class="fit" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
+        {#if overlayStage}
+          <div class="board" class:wobble style={`--size: ${layout.size}px; --columns: 1`}>
+            <div class="square">
+              <AreaSquare
+                {shades}
+                columns={overlayColumns}
+                columnsCut={overlayCut}
+                shadedColumns={overlayShaded}
+                onStripTap={step === 'overlayShade' && !watch && !busy ? toggleStrip : undefined}
+                pulse={pulseStrips}
+                label={`The overlay, cut into ${overlayColumns} ${overlayColumns === 1 ? 'strip' : 'strips'}`}
+              />
+            </div>
+          </div>
+        {:else}
+          <div class="board" class:wobble style={`--size: ${layout.size}px; --columns: ${layout.columns}`}>
+            {#each range(shownCards) as c (c)}
+              {@const counting = step === 'countAll' || step === 'countOverlap'}
+              <div class="square" in:scale={{ start: 0.7, duration: 250 }}>
+                <AreaSquare
+                  {shades}
+                  rows={cardRows}
+                  rowsCut={cardCut}
+                  shadedRows={shadedOn(c)}
+                  columns={at(step) >= at('slide') ? overlayColumns : 0}
+                  shadedColumns={overlayShaded}
+                  overlaid={at(step) >= at('slide')}
+                  {slid}
+                  slideDelay={reduceMotion ? 0 : c * 260}
+                  counted={new Map(
+                    [...(step === 'countAll' ? countedAll : step === 'countOverlap' ? countedOverlap : new Map<string, number>())]
+                      .filter(([k]) => k.startsWith(`${c}:`))
+                      .map(([k, n]) => [Number(k.split(':')[1]), n]),
+                  )}
+                  countable={step === 'countAll'
+                    ? new Set(range(cardRows))
+                    : step === 'countOverlap'
+                      ? shadedOn(c)
+                      : new Set()}
+                  onRowTap={counting && !watch && !busy ? (r) => countRow(c, r) : undefined}
+                  onStripTap={step === 'cardShade' && c === LAST && !watch && !busy ? toggleStrip : undefined}
+                  pulse={step === 'cardShade' && c === LAST ? pulseStrips : new Set()}
+                  faded={step === 'cardShade' && c !== LAST}
+                  label={`Card ${c + 1}`}
+                />
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      {#if countMath}
+        {#key countMath}
+          <p class="math-bubble" in:scale={{ start: 0.85, duration: 200 }}>{countMath}</p>
+        {/key}
+      {/if}
+    </section>
+  {/if}
+
+  <footer class="control">
+    {#if step === 'answer'}
+      <div class="summary" class:shown={showAnswer}>
+        <p><strong>{lines.equation}</strong></p>
+        <p>{lines.working}</p>
+        <p class="soft">
+          One whole is {product.denominator} cells; the overlap is {product.numerator}.
+        </p>
+      </div>
+    {/if}
+
+    <div class="hint-spot" aria-live="polite">
+      {#if hint && hintShown}
+        {#key attempts}
+          <p class="hint" in:fly={{ y: 16, duration: 280 }} out:fly={{ y: 16, duration: 320 }}>{hint.text}</p>
+        {/key}
+      {/if}
+    </div>
+    {#if step !== 'question'}
+      <p class="instruction">{instruction || ' '}</p>
+    {/if}
+    {#if step === 'cards' || step === 'cardStrips' || step === 'overlayStrips'}
+      {@const n = value()}
+      {@const word = step === 'cards' ? (n === 1 ? 'card' : 'cards') : n === 1 ? 'strip' : 'strips'}
+      {#if watch}
+        <div class="picked" aria-live="polite">
+          {#key n}<span class="number">{n}</span>{/key}
+          <span class="label">{word}</span>
+        </div>
+      {:else}
+        <Stepper value={n} label={word} onMinus={() => change(-1)} onPlus={() => change(1)} {pulse} />
+      {/if}
+    {:else if step === 'cardShade' || step === 'overlayShade'}
+      {@const shaded = step === 'cardShade' ? cardShaded.size : overlayShaded.size}
+      {@const d = step === 'cardShade' ? card.denominator : overlay.denominator}
+      <div class="picked" aria-live="polite">
+        {#key shaded}<span class="number">{shaded}</span>{/key}
+        <span class="label">{d === 1 ? (shaded === 1 ? 'whole' : 'wholes') : fractionName(d, shaded)} shaded</span>
+      </div>
+    {:else if step === 'countAll' || step === 'countOverlap'}
+      {@const cells = step === 'countAll' ? cellsAll : cellsOverlap}
+      <div class="picked" aria-live="polite">
+        {#key cells}<span class="number">{cells}</span>{/key}
+        <span class="label">{cells === 1 ? 'cell' : 'cells'}</span>
+      </div>
+    {:else if step === 'slide'}
+      <div class="picked" aria-hidden="true"><span class="number">&nbsp;</span><span class="label">&nbsp;</span></div>
+    {/if}
+    <button
+      class="go"
+      class:big={step === 'question'}
+      class:waiting={goHidden}
+      onclick={confirm}
+      disabled={busy || goHidden}
+      aria-hidden={goHidden}>{confirmLabel}</button
+    >
+  </footer>
+</main>
+
+<style>
+  .app {
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: 104px auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .mute,
+  .settings {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    z-index: 6;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: none;
+    background: #fff;
+    box-shadow: 0 4px 16px #2b2b3a1f;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  .settings {
+    right: 82px;
+  }
+
+  .mute svg {
+    width: 26px;
+    height: 26px;
+    fill: var(--ink);
+  }
+
+  .mute .line {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+
+  .settings svg {
+    width: 26px;
+    height: 26px;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .settings:focus-visible {
+    outline: 4px solid #ffd23f;
+    outline-offset: 3px;
+  }
+
+  @media (max-width: 560px) {
+    .settings {
+      top: 80px;
+      right: 18px;
+    }
+  }
+
+  .set-label {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 18%;
+    z-index: 4;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 0 16px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .set-label p {
+    margin: 0;
+  }
+
+  .set-label .title {
+    font: 700 clamp(22px, 3vw, 32px) / 1.2 var(--font);
+  }
+
+  .set-label .count {
+    padding: 4px 16px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 4px 16px #2b2b3a14;
+    color: var(--ink-soft);
+    font: 700 clamp(16px, 1.8vw, 20px) / 1.3 var(--font);
+  }
+
+  .where {
+    grid-row: 1;
+    align-self: end;
+    justify-self: center;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: opacity 0.4s;
+  }
+
+  .where.gone {
+    opacity: 0;
+  }
+
+  .progress {
+    margin: 0;
+    color: var(--ink-soft);
+    font: 700 15px/1 var(--font);
+  }
+
+  .dots {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .dots li {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #2b2b3a26;
+    transition:
+      background-color 0.3s,
+      transform 0.3s;
+  }
+
+  .dots .done {
+    background: var(--accent);
+  }
+
+  .dots .current {
+    background: var(--ink);
+    transform: scale(1.3);
+  }
+
+  .prompt {
+    grid-row: 2;
+    text-align: center;
+    padding: 18px 16px 0;
+  }
+
+  .prompt h2 {
+    margin: 0;
+    font: 700 clamp(22px, 3.2vw, 38px) / 1.2 var(--font);
+  }
+
+  .prompt h2.blank {
+    visibility: hidden;
+  }
+
+  @media (max-width: 700px) {
+    .prompt h2 {
+      min-height: 2.4em;
+      display: grid;
+      align-items: center;
+    }
+  }
+
+  .stage {
+    position: relative;
+    grid-row: 3;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    padding: 12px 16px 44px;
+  }
+
+  .fit {
+    min-height: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), var(--size));
+    grid-auto-rows: var(--size);
+    gap: 14px;
+    justify-content: center;
+  }
+
+  .square {
+    width: var(--size);
+    height: var(--size);
+  }
+
+  .wobble {
+    animation: wobble 0.5s ease-in-out;
+  }
+
+  @keyframes wobble {
+    20% {
+      transform: rotate(-3deg);
+    }
+    40% {
+      transform: rotate(3deg);
+    }
+    60% {
+      transform: rotate(-2deg);
+    }
+    80% {
+      transform: rotate(1deg);
+    }
+  }
+
+  .math-bubble {
+    position: absolute;
+    left: 0;
+    right: 0;
+    width: max-content;
+    bottom: 2px;
+    margin: 0 auto;
+    padding: 6px 20px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 6px 20px #2b2b3a26;
+    font: 700 clamp(18px, 2.2vw, 26px) / 1.2 var(--font);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .control {
+    position: relative;
+    grid-row: 4;
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    padding: 8px 16px 28px;
+    z-index: 4;
+  }
+
+  .hint-spot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 4px);
+    display: grid;
+    justify-items: center;
+    padding: 0 16px;
+    pointer-events: none;
+  }
+
+  .hint-spot > * {
+    grid-area: 1 / 1;
+  }
+
+  .hint {
+    margin: 0;
+    box-shadow: 0 6px 20px #2b2b3a26;
+    text-align: center;
+    padding: 8px 18px;
+    border-radius: 999px;
+    background: #ffd23f;
+    font: 700 clamp(17px, 2vw, 22px) / 1.3 var(--font-text);
+  }
+
+  .summary {
+    position: absolute;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    bottom: 96px;
+    z-index: 2;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 8px 24px 10px;
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 6px 24px #2b2b3a1a;
+    font: 400 clamp(15px, 1.7vw, 19px) / 1.35 var(--font-text);
+    text-align: center;
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+      opacity 0.45s,
+      transform 0.45s;
+  }
+
+  .summary.shown {
+    opacity: 1;
+    transform: none;
+  }
+
+  .summary p {
+    margin: 0;
+  }
+
+  .summary strong {
+    color: var(--accent);
+    font: 700 clamp(17px, 2vw, 23px) / 1.3 var(--font);
+  }
+
+  .soft {
+    color: var(--ink-soft);
+    font-weight: 600;
+  }
+
+  .go {
+    min-width: 200px;
+    padding: 14px 36px;
+    border: none;
+    border-radius: 999px;
+    background: var(--go);
+    color: #fff;
+    font: 700 30px/1 var(--font);
+    box-shadow: 0 6px 0 #00000033;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+      transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 0.2s;
+  }
+
+  .go:active {
+    transform: translateY(4px);
+    box-shadow: 0 2px 0 #00000033;
+  }
+
+  .go:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .go.waiting {
+    visibility: hidden;
+    transform: scale(0.6);
+  }
+
+  .go.big {
+    font-size: 40px;
+    padding: 20px 56px;
+  }
+
+  @media (hover: hover) {
+    .go.big:hover {
+      animation: breathe 1.4s ease-in-out infinite;
+    }
+  }
+
+  @keyframes breathe {
+    50% {
+      transform: scale(1.06);
+    }
+  }
+
+  .picked {
+    display: grid;
+    justify-items: center;
+    line-height: 1;
+    min-height: 76px;
+    align-content: center;
+  }
+
+  .picked .number {
+    font: 700 56px/1 var(--font);
+  }
+
+  .picked .label {
+    font: 600 18px/1.2 var(--font);
+    color: var(--ink-soft);
+  }
+
+  .instruction {
+    margin: 0;
+    font: 400 clamp(16px, 1.8vw, 20px) / 1.3 var(--font-text);
+    color: var(--ink-soft);
+    text-align: center;
+  }
+
+  .app:not(.started) {
+    grid-template-rows: 1fr auto;
+  }
+
+  .app:not(.started) .control {
+    grid-row: 2;
+    padding-bottom: 8vh;
+  }
+
+  @media (max-width: 520px) {
+    .control {
+      gap: 8px;
+      padding-bottom: 18px;
+    }
+
+    .picked {
+      min-height: 64px;
+    }
+
+    .picked .number {
+      font-size: 46px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .go.big {
+      animation: none;
+    }
+
+    .wobble {
+      animation: none;
+    }
+  }
+</style>
