@@ -1,5 +1,6 @@
 <script lang="ts">
   // Paper confetti that shoots from the screen corners, then flutters down.
+  import { onDestroy } from 'svelte'
 
   const COLORS = ['#ff4d4d', '#ffb020', '#ffe14d', '#2fbf71', '#3d8bff', '#9b5cff', '#ff4f98']
   const GRAVITY = 900
@@ -65,7 +66,11 @@
     }
   }
 
+  // Each problem in a set has its own confetti, gone when the next problem starts.
+  onDestroy(() => cancelAnimationFrame(frame))
+
   function tick(now: number) {
+    if (!canvas) return
     const dt = Math.min((now - last) / 1000, 0.05)
     last = now
     const ratio = devicePixelRatio || 1

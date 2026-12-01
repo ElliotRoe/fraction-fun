@@ -1,35 +1,39 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { fly, scale } from 'svelte/transition'
-  import Confetti from './components/Confetti.svelte'
-  import Donut, { type LandedSprinkle } from './components/Donut.svelte'
-  import Island, { type Highlight } from './components/Island.svelte'
-  import BrandBox from './components/BrandBox.svelte'
-  import SiteChrome from './components/SiteChrome.svelte'
-  import Stepper from './components/Stepper.svelte'
-  import { playStep } from './lib/autoplay'
-  import { countingOrder, dealTo, sprinkleSlots } from './lib/donut'
-  import type { Point } from './lib/donut'
-  import { launchPoint, planFlight, positionAt, type Flight } from './lib/flight'
-  import { ITEM_TOPPING } from './components/items'
-  import { ARRIVAL, ITEM_WORDS, itemFromParams, toppingsFor } from './lib/items'
-  import {
-    answerOf,
-    fractionName,
-    fractionWords,
-    MAX_DENOMINATOR,
-    MAX_WHOLE,
-    modeFromParams,
-    problemFromParams,
-    shareOf,
-  } from './lib/problem'
-  import { bloop, chopThud, isMuted, play, poof, setMuted, stepDown, swoosh, stepUp, unlockAudio } from './lib/sound'
-  import { hintFor, nextStep, STEPS, targetFor, type Step } from './lib/steps'
+  // One Fraction of a whole problem, worked through all six steps. The student page
+  // shows one of these for each problem in the set, in turn.
+  import Confetti from './Confetti.svelte'
+  import Donut, { type LandedSprinkle } from './Donut.svelte'
+  import Island, { type Highlight } from './Island.svelte'
+  import Stepper from './Stepper.svelte'
+  import { playStep } from '../lib/autoplay'
+  import { countingOrder, dealTo, sprinkleSlots } from '../lib/donut'
+  import { launchPoint, planFlight, positionAt, type Flight } from '../lib/flight'
+  import { ITEM_TOPPING } from './items'
+  import { ARRIVAL, ITEM_WORDS, toppingsFor, type Item } from '../lib/items'
+  import { answerOf, fractionName, fractionWords, MAX_DENOMINATOR, MAX_WHOLE, shareOf, type Problem } from '../lib/problem'
+  import { bloop, chopThud, isMuted, play, poof, setMuted, stepDown, swoosh, stepUp, unlockAudio } from '../lib/sound'
+  import { hintFor, nextStep, STEPS, targetFor, type Step } from '../lib/steps'
 
-  const problem = problemFromParams(new URLSearchParams(location.search))
-  /** Watch mode: no −/+ or taps; each press plays the next step by itself. */
-  const watch = modeFromParams(new URLSearchParams(location.search)) === 'watch'
-  // The food being shared (?item=pizza), and its words: "sprinkles" or "pepperoni".
-  const item = itemFromParams(new URLSearchParams(location.search))
+  type Props = {
+    problem: Problem
+    /** The food being shared, and so its words: "sprinkles" or "pepperoni". */
+    item: Item
+    /** Watch mode: no −/+ or taps; each press plays the next step by itself. */
+    watch: boolean
+    /** This problem's place in the set, from 0, and how many there are. */
+    index: number
+    total: number
+    /** The activity's title, shown with "Problem 2 of 5" on the question. */
+    title?: string
+    /** Next! on the answer: on to the next problem, or the end screen after the last. */
+    onNext: () => void
+  }
+
+  const props: Props = $props()
+  // A problem's props don't change: the student page makes a new one for each problem.
+  const { problem, item, watch, index, total, title = '', onNext } = untrack(() => props)
   const words = ITEM_WORDS[item]
   /** Seeds and holes pop up where they're dealt; everything else is thrown. */
   const pops = ARRIVAL[item] === 'pop'
@@ -214,6 +218,8 @@
   // Bumped on every jump back, so timers and animations from the old step stop.
   let epoch = 0
 
+  // Each history entry also carries the problem's place in the set, so entries from other
+  // problems are left to the student page.
   function urlFor(s: Step) {
     const url = new URL(location.href)
     if (s === 'question') url.searchParams.delete('step')
@@ -222,14 +228,22 @@
   }
 
   function pushStep(s: Step) {
-    history.pushState({ step: s }, '', urlFor(s))
+    history.pushState({ step: s, p: index }, '', urlFor(s))
   }
 
   // A refresh always starts from the question.
-  history.replaceState({ step: 'question' }, '', urlFor('question'))
+  history.replaceState({ step: 'question', p: index }, '', urlFor('question'))
+
+  /** Next! goes back through history to this problem's question first, then on. */
+  let leaving = false
 
   function onHistory(event: PopStateEvent) {
+    if ((event.state?.p ?? 0) !== index) return
     const target: Step = event.state?.step ?? 'question'
+    if (leaving && target === 'question') {
+      leaving = false
+      return onNext()
+    }
     if (STEPS.indexOf(target) > STEPS.indexOf(step)) history.back()
     else if (target !== step) goBackTo(target)
   }
@@ -489,12 +503,17 @@
     showWhole = true
   }
 
-  /** Back to the question, through history, so Back doesn't return to the answer. */
-  function again() {
+  /**
+   * On to the next problem. History goes back to this problem's question first, so Back
+   * from the next problem returns to this one's question, never to its answer.
+   */
+  function next() {
     play('click')
     const steps = STEPS.indexOf(step)
-    if (steps > 0) history.go(-steps)
-    else goBackTo('question')
+    if (steps > 0) {
+      leaving = true
+      history.go(-steps)
+    } else onNext()
   }
 
   // ——— Flights ———
@@ -532,7 +551,7 @@
     else if (step === 'sprinkles') share_()
     else if (step === 'count') doneCounting()
     else if (step === 'pick') keep()
-    else again()
+    else next()
   }
 
   // ——— Watch mode ———
@@ -555,7 +574,7 @@
       toggleGroup,
       keep,
       start,
-      again,
+      again: next,
       wait,
       current: () => run === epoch,
     })
@@ -589,8 +608,8 @@
   // sense after the student has done the work themselves.
   const confirmLabel = $derived(
     watch
-      ? { question: 'Start!', groups: 'Chop!', sprinkles: 'Share!', count: 'Count!', pick: 'Keep!', answer: 'Again!' }[shownStep]
-      : { question: 'Start!', groups: 'Chop!', sprinkles: 'Confirm!', count: 'Done!', pick: 'Keep!', answer: 'Again!' }[shownStep],
+      ? { question: 'Start!', groups: 'Chop!', sprinkles: 'Share!', count: 'Count!', pick: 'Keep!', answer: 'Next!' }[shownStep]
+      : { question: 'Start!', groups: 'Chop!', sprinkles: 'Confirm!', count: 'Done!', pick: 'Keep!', answer: 'Next!' }[shownStep],
   )
   /** The main button keeps its space but hides while it has nothing to do. */
   const goHidden = $derived(
@@ -620,20 +639,34 @@
     {/if}
   </button>
 
-  <!-- Teacher setup, beside the sound button. Opens with this problem filled in. -->
-  <a class="settings" href={`/teacher${location.search}`} aria-label="Teacher settings">
+  <!-- The teacher's activities, beside the sound button. -->
+  <a class="settings" href="/" aria-label="Teacher home: make your own activity">
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
   </a>
 
+  {#if step === 'question' && (total > 1 || title)}
+    <!-- Which problem this is, under the activity's title, over the question. -->
+    <header class="set-label">
+      {#if title}<p class="title">{title}</p>{/if}
+      {#if total > 1}<p class="count">Problem {index + 1} of {total}</p>{/if}
+    </header>
+  {/if}
+
   {#if step !== 'question'}
-    <ol class="dots" class:gone={revealing} aria-label="Progress">
-      {#each STEPS.slice(1) as s, i (s)}
-        <li class:done={STEPS.indexOf(step) > i + 1} class:current={step === s}></li>
-      {/each}
-    </ol>
+    <!-- Which problem of the set, then the dots for this problem's steps. -->
+    <div class="where" class:gone={revealing}>
+      {#if total > 1}
+        <p class="progress">Problem {index + 1} of {total}</p>
+      {/if}
+      <ol class="dots" aria-label="Steps">
+        {#each STEPS.slice(1) as s, i (s)}
+          <li class:done={STEPS.indexOf(step) > i + 1} class:current={step === s}></li>
+        {/each}
+      </ol>
+    </div>
 
     <section class="prompt" aria-live="polite">
       {#key shownStep}
@@ -741,7 +774,7 @@
       onclick={confirm}
       disabled={busy || goHidden}
       aria-hidden={goHidden}
-      >{showWhole ? 'Again!' : confirmLabel}</button
+      >{showWhole ? 'Next!' : confirmLabel}</button
     >
   </footer>
 
@@ -771,9 +804,6 @@
     {/each}
   </div>
 </main>
-
-<BrandBox />
-<SiteChrome />
 
 <style>
   .app {
@@ -853,10 +883,58 @@
     }
   }
 
-  .dots {
+  .set-label {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 18%;
+    z-index: 4;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 0 16px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .set-label p {
+    margin: 0;
+  }
+
+  .set-label .title {
+    font: 700 clamp(22px, 3vw, 32px) / 1.2 var(--font);
+  }
+
+  .set-label .count {
+    padding: 4px 16px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 4px 16px #2b2b3a14;
+    color: var(--ink-soft);
+    font: 700 clamp(16px, 1.8vw, 20px) / 1.3 var(--font);
+  }
+
+  .where {
     grid-row: 1;
     align-self: end;
     justify-self: center;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: opacity 0.4s;
+  }
+
+  .where.gone {
+    opacity: 0;
+  }
+
+  .progress {
+    margin: 0;
+    color: var(--ink-soft);
+    font: 700 15px/1 var(--font);
+  }
+
+  .dots {
     display: flex;
     gap: 10px;
     margin: 0;
@@ -975,13 +1053,6 @@
     visibility: hidden;
   }
 
-  .dots {
-    transition: opacity 0.4s;
-  }
-
-  .dots.gone {
-    opacity: 0;
-  }
 
   .math-bubble {
     position: absolute;

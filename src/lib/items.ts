@@ -2,7 +2,7 @@
 
 export type Item = 'donut' | 'pizza' | 'cookie' | 'cake' | 'watermelon' | 'cheese'
 
-/** Every item, in the order teacher setup lists them. The donut is the default. */
+/** Every item, in the order the editor lists them. The donut is the default. */
 export const ITEMS: Item[] = ['donut', 'pizza', 'cookie', 'cake', 'watermelon', 'cheese']
 
 export type ItemWords = {

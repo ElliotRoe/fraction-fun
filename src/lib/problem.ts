@@ -95,7 +95,7 @@ export function modeFromParams(params: URLSearchParams): Mode {
   return params.get('mode') === 'watch' ? 'watch' : 'interactive'
 }
 
-// ——— Teacher setup ———
+// ——— Problems typed in the editor ———
 
 function isValidDenominator(denominator: number): boolean {
   return Number.isInteger(denominator) && denominator >= MIN_DENOMINATOR && denominator <= MAX_DENOMINATOR
@@ -164,16 +164,4 @@ export function problemIssues({ numerator, denominator, whole }: Problem): Probl
     })
   }
   return issues
-}
-
-/** The query for a student link: the inverse of `problemFromParams` and `modeFromParams`. */
-export function problemQuery(
-  { numerator, denominator, whole }: Problem,
-  { item, mode }: { item?: string; mode?: Mode } = {},
-): string {
-  const params = new URLSearchParams({ n: String(numerator), d: String(denominator), of: String(whole) })
-  // The defaults (donut, interactive) stay out of the link so it's as short as it can be.
-  if (item && item !== 'donut') params.set('item', item)
-  if (mode === 'watch') params.set('mode', 'watch')
-  return params.toString()
 }

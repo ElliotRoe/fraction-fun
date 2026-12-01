@@ -2,28 +2,30 @@
 
 fractionfun.org
 
-Find a fraction of a whole number by cutting a donut into equal groups and sharing sprinkles onto it. See `GLOSSARY.md` for the words we use and `docs/adr/` for the decisions behind them.
+Fraction practice that a teacher makes as **activities** and shares with students as links, laid out and organised like Digit Drills. The first kind of activity, **Fraction of a whole**, finds a fraction of a number by cutting a donut (or a pizza, a cookie…) into equal groups and sharing sprinkles onto it. See `GLOSSARY.md` for the words we use and `docs/adr/` for the decisions behind them (ADR 0003 for the activities).
 
-## Setting a problem
+## Pages
 
-One link is one problem: `?n=1&d=4&of=20` asks "What is one fourth of 20?" That's also the default.
+- `/` **Home**: the teacher's activities, saved in this browser, newest first. New activity picks a kind and opens it in the editor; each card's ⋯ menu opens it, copies its student link or deletes it.
+- `/edit/:id` **Editor**: the title, the problem settings, the problems, the item and the mode, with Try it and Copy student link. Every change saves as it happens.
+- `/activity?a=…` the **student page**: the problem set, one problem after another, then an end screen.
+- `/settings` (backup and restore), `/about` and `/privacy`.
 
-- `d` (groups) is 2–12
-- `n` is 1 to `d − 1`
-- `of` is a multiple of `d`, up to 60
+It's one Vite single-page app: `src/lib/route.ts` picks the page from the address, links between pages load afresh, and `vercel.json` rewrites each path to `index.html` (Vite's dev and preview servers already fall back to it).
 
-Anything invalid falls back to the default.
+## Making an activity
 
-Two optional params change how it's shown, and are left out for the defaults:
+A Fraction of a whole activity's problems come from its problem settings: a **Denominator** range (2–12, 2–6 to start), a **Whole** range (up to 60, up to 30 to start; only wholes that split evenly are used), **Unit fractions only**, and **How many** (5 to start, up to 20). Changing a setting or pressing New problems makes a new set, asking first if a problem was changed by hand. Any problem can be typed over; one that isn't a problem yet is flagged in place, with nearby wholes that split evenly, and there's no student link until it's fixed.
 
-- `item=pizza`, `item=cookie`, `item=cake`, `item=watermelon` or `item=cheese` works the problem on that food instead of the donut (anything else is a donut)
-- `mode=watch` is **Watch** mode: no −/+ or taps, and each press of the step's button (Start!, Chop!, Share!, Count!, Keep!, Again!) plays that step as an animation. Without it the problem is **Interactive**.
+The activity also has an optional title, an **item** (one food for every problem, or **Mixed**: donut, pizza, cookie, cake, watermelon, cheese in turn), a **mode** (Interactive, or Watch: each press of the step's button plays that step), and **Randomize per student**, which gives each student a fresh set of the same size from the settings.
 
-For example `?n=3&d=4&of=24&item=pizza&mode=watch`. While a problem is being worked the app adds `step=` for the browser's Back button; links shouldn't include it.
+## The student link
 
-### Teacher setup
+The link carries the whole activity in one `?a=` param (`src/lib/activity.ts`): JSON with short keys, compressed, lightly scrambled and base64url-encoded behind a format letter and version (`F1…`). There's no server: activities live in the teacher's browser and nothing a student does is sent anywhere. Later versions must keep reading older links.
 
-`/teacher` (the gear button beside the sound button) builds these links: pick the numerator, denominator, whole, item and mode, see the question and whether it's valid (with nearby wholes that split evenly), then Copy link or Open. It's the same single-page app; `vercel.json` rewrites `/teacher` to `index.html` so a direct load works, and Vite's dev and preview servers already fall back to it.
+While a problem set is worked the app adds `p=` (which problem, from 1) and `step=` to the address, so the browser's Back button steps back and a reload returns to the same problem; with Randomize per student it adds `s=`, the seed the student's set was made from. Shared links shouldn't include them.
+
+Old one-problem links still work, because they're pasted in Google Classroom: `/?n=3&d=4&of=24&item=pizza&mode=watch` opens as an activity of that one problem. `/teacher` goes to Home.
 
 ## Student steps
 
@@ -32,7 +34,7 @@ For example `?n=3&d=4&of=24&item=pizza&mode=watch`. While a problem is being wor
 3. **Sprinkles**: each + throws a sprinkle onto the next group in turn. **Share!**
 4. **Count**: the view zooms into one group and the student taps each sprinkle to count it. **Done!**
 5. **Pick**: tap the groups you need, starting from none. **Keep!**
-6. **Answer**: the equation, plus "2 groups of 5 → 2 × 5 = 10". **Again!**
+6. **Answer**: the equation, plus "2 groups of 5 → 2 × 5 = 10". **Next!** goes on to the next problem, or the end screen after the last.
 
 A wrong confirm makes the donut wobble and shows a hint. The hints get more direct each try.
 
@@ -41,7 +43,7 @@ A wrong confirm makes the donut wobble and shows a hint. The hints get more dire
 ```bash
 npm install
 npm run dev
-npm test        # logic: problem links, dealing, steps, hints, throws
+npm test        # logic: activities and links, problem settings, backup, dealing, steps, hints, throws
 npm run check
 npm run build
 ```

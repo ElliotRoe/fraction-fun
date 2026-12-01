@@ -4,9 +4,8 @@ import '@fontsource-variable/fredoka/wght.css'
 import '@fontsource/atkinson-hyperlegible/latin-400.css'
 import '@fontsource/atkinson-hyperlegible/latin-700.css'
 import './app.css'
-import App from './App.svelte'
-import { preloadSounds } from './lib/sound'
-import Teacher from './Teacher.svelte'
+import Root from './Root.svelte'
+import { routeFor } from './lib/route'
 
 // Cloudflare Web Analytics, production builds only. The token is public (it ships in
 // every page), so the fractionfun.org one lives here unless a build overrides it.
@@ -22,12 +21,12 @@ if (beaconToken) {
   document.head.appendChild(script)
 }
 
-// /teacher is the same single-page app (vercel.json rewrites it to index.html).
-const forTeachers = /^\/teacher\/?$/.test(location.pathname)
-if (!forTeachers) preloadSounds()
+const route = routeFor(location.pathname, location.search)
+if (route.page === 'redirect') location.replace(route.to)
 
-const app = mount(forTeachers ? Teacher : App, {
+const app = mount(Root, {
   target: document.getElementById('app')!,
+  props: { route },
 })
 
 export default app

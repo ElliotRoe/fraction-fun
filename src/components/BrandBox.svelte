@@ -1,6 +1,6 @@
 <!--
   "Fraction Fun" with its icon, beside the teacher.dev logo in the top-left corner.
-  On the teacher page it links back to the activity; in the activity it's just a label.
+  On teacher pages it links home; in the activity it’s just a label.
 -->
 <script lang="ts">
   let { href, scrolls = false }: { href?: string; scrolls?: boolean } = $props()

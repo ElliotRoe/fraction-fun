@@ -1,5 +1,10 @@
 {
   "rewrites": [
+    { "source": "/activity", "destination": "/index.html" },
+    { "source": "/edit/:id", "destination": "/index.html" },
+    { "source": "/settings", "destination": "/index.html" },
+    { "source": "/about", "destination": "/index.html" },
+    { "source": "/privacy", "destination": "/index.html" },
     { "source": "/teacher", "destination": "/index.html" },
     { "source": "/teacher/", "destination": "/index.html" }
   ]

@@ -6,7 +6,6 @@ import {
   nearestWholes,
   problemFromParams,
   problemIssues,
-  problemQuery,
 } from './problem'
 
 const params = (query: string) => new URLSearchParams(query)
@@ -80,22 +79,6 @@ describe('problemIssues', () => {
         }
       }
     }
-  })
-})
-
-describe('problemQuery', () => {
-  it('leaves the defaults out', () => {
-    expect(problemQuery({ numerator: 1, denominator: 4, whole: 20 })).toBe('n=1&d=4&of=20')
-    expect(problemQuery({ numerator: 1, denominator: 4, whole: 20 }, { item: 'donut', mode: 'interactive' })).toBe(
-      'n=1&d=4&of=20',
-    )
-  })
-
-  it('adds the item and watch mode', () => {
-    const query = problemQuery({ numerator: 3, denominator: 4, whole: 24 }, { item: 'pizza', mode: 'watch' })
-    expect(query).toBe('n=3&d=4&of=24&item=pizza&mode=watch')
-    expect(problemFromParams(params(query))).toEqual({ numerator: 3, denominator: 4, whole: 24 })
-    expect(modeFromParams(params(query))).toBe('watch')
   })
 })
 
