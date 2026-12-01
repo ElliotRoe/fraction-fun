@@ -28,7 +28,7 @@
 
   const fullSize = $derived(Math.min(width * 0.075, height * 0.15, 140))
   const scale = $derived(
-    mode === 'pinned' ? Math.min(32, width * 0.042) / fullSize : mode === 'answer' ? Math.min(56, width * 0.065) / fullSize : 1,
+    mode === 'pinned' ? Math.min(50, width * 0.075) / fullSize : mode === 'answer' ? Math.min(56, width * 0.065) / fullSize : 1,
   )
 
   /** The highlight names for side `a` or `b`: the card's or the overlay's parts. */
@@ -130,13 +130,13 @@
 
   .pinned,
   .answer {
-    top: 52px;
+    top: 114px;
     background: #fff;
     box-shadow: 0 0.25em 1em #2b2b3a1f;
   }
 
   .answer {
-    top: 130px;
+    top: 160px;
   }
 
   .lead,
@@ -155,6 +155,8 @@
       margin 0.5s;
   }
 
+  /* Once pinned, only the multiplication is left: no "What is", no "?". */
+  .pinned .lead,
   .answer .lead {
     max-width: 0;
     opacity: 0;
@@ -172,6 +174,7 @@
     justify-items: center;
     font-size: 0.6em;
     line-height: 1;
+    transition: font-size 0.5s;
   }
 
   .bar {
@@ -207,6 +210,10 @@
   .mark {
     display: inline-grid;
     margin-left: -0.25em;
+    max-width: 1em;
+    transition:
+      max-width 0.5s,
+      opacity 0.3s;
   }
 
   .mark > span {
@@ -224,6 +231,17 @@
 
   .answer .mark {
     margin-left: 0;
+  }
+
+  .pinned .mark {
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+  }
+
+  /* Bigger stacked fractions while pinned, so the numbers can be read across the room. */
+  .pinned .fraction {
+    font-size: 0.75em;
   }
 
   .answer .q {

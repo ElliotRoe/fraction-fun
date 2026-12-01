@@ -343,9 +343,9 @@
   async function slide() {
     busy = true
     slid = true
-    const gap = reduceMotion ? 0 : 260
-    for (let c = 0; c < CARDS; c++) setTimeout(() => swoosh(0.5, 1 + c * 0.08), c * gap)
-    advance(gap * (CARDS - 1) + 900)
+    // A copy of the overlay slides onto each card in turn, left to right.
+    for (let c = 0; c < CARDS; c++) setTimeout(() => swoosh(0.5, 1 + c * 0.08), c * SLIDE_GAP)
+    advance(reduceMotion ? 300 : SLIDE_GAP * (CARDS - 1) + 1000)
   }
 
   function countRow(c: number, r: number) {
@@ -488,22 +488,87 @@
     (step === 'answer' && !showAnswer) || (watch ? autoplaying : (step === 'countAll' || step === 'countOverlap') && !allCounted),
   )
 
-  // ——— Laying the cards out to fit ———
+  // ——— The stage and its camera ———
+  // The cards and the overlay lie side by side on one stage, as on a desk: the cards on
+  // the left, the overlay to their right. Each step points a camera at part of it.
   let stageWidth = $state(0)
   let stageHeight = $state(0)
   const GAP = 14
-  /** The overlay steps show the overlay on its own; every other step shows the cards. */
-  const overlayStage = $derived(step === 'overlayStrips' || step === 'overlayShade')
+  const MAX_SQUARE = 520
+
+  type View = 'cards' | 'overlay' | 'both'
+  /**
+   * Where the camera looks at each step. The card steps are zoomed in on the cards; the
+   * overlay steps pan right to the overlay; Slide zooms out to show both, so the student
+   * sees the overlay slide across; the counts zoom back in on the cards. To zoom out at
+   * a different moment (straight after the overlay's Cut!, say), change it here.
+   */
+  const VIEWS: Record<ProductStep, View> = {
+    question: 'cards',
+    cards: 'cards',
+    cardStrips: 'cards',
+    cardShade: 'cards',
+    overlayStrips: 'overlay',
+    overlayShade: 'overlay',
+    slide: 'both',
+    countAll: 'cards',
+    countOverlap: 'cards',
+    answer: 'cards',
+  }
+
   const shownCards = $derived(step === 'cards' ? cards : CARDS)
-  const layout = $derived.by(() => {
-    const n = overlayStage ? 1 : shownCards
+
+  /**
+   * The stage in its own pixels. A square is drawn at its largest on-screen size (the
+   * overlay seen on its own), and the camera only ever scales down, so nothing blurs.
+   */
+  const stage = $derived.by(() => {
+    const n = shownCards
+    // The cards' grid: as many columns as make them biggest when the camera's on them.
     let best = { columns: 1, size: 0 }
     for (let columns = 1; columns <= n; columns++) {
       const lines = Math.ceil(n / columns)
       const size = Math.min((stageWidth - (columns - 1) * GAP) / columns, (stageHeight - (lines - 1) * GAP) / lines)
       if (size > best.size) best = { columns, size }
     }
-    return { columns: best.columns, size: Math.max(0, Math.min(best.size, 520)) }
+    const cardSize = Math.max(1, Math.min(best.size, MAX_SQUARE))
+    const S = Math.max(cardSize, Math.min(stageWidth, stageHeight, MAX_SQUARE), 1)
+    const zoomCards = cardSize / S
+    const gap = GAP / zoomCards
+    const columns = best.columns
+    const lines = Math.ceil(n / columns)
+    const cardsW = columns * S + (columns - 1) * gap
+    const cardsH = lines * S + (lines - 1) * gap
+    // Close together, as on a desk. The camera's lens hugs whichever it's on, so the
+    // other stays out of sight until the camera pans or zooms out.
+    const apart = S * 0.3
+    const overlayX = cardsW + apart
+    const overlayY = (cardsH - S) / 2
+    const width = overlayX + S
+    const spots = range(n).map((c) => ({ x: (c % columns) * (S + gap), y: Math.floor(c / columns) * (S + gap) }))
+    const zoomBoth = Math.min(1, stageWidth / (width + apart), stageHeight / cardsH)
+    const views: Record<View, { zoom: number; x: number; y: number; lens: number }> = {
+      cards: { zoom: zoomCards, x: cardsW / 2, y: cardsH / 2, lens: (cardsW + apart * 1.2) * zoomCards + 2 * LENS_FADE },
+      overlay: { zoom: 1, x: overlayX + S / 2, y: cardsH / 2, lens: S + apart * 1.2 + 2 * LENS_FADE },
+      both: { zoom: zoomBoth, x: width / 2, y: cardsH / 2, lens: stageWidth + 2 * LENS_FADE },
+    }
+    return { S, spots, overlayX, overlayY, views }
+  })
+
+  const camera = $derived(stage.views[VIEWS[step]])
+
+  /** The overlay is on the cards once the slide's done: the cards draw it from then on. */
+  const landed = $derived(at(step) > at('slide'))
+  /** How far the lens may reach past the stage on each side: its fade, in the stage's padding. */
+  const LENS_FADE = 14
+  // Each copy is nearly down before the next leaves, so copies never cross in the air.
+  const SLIDE_GAP = reduceMotion ? 0 : 560
+
+  // The camera glides only once the stage has been measured, never in from nothing.
+  let measured = $state(false)
+  $effect(() => {
+    if (measured || !stageWidth || !stageHeight) return
+    requestAnimationFrame(() => requestAnimationFrame(() => (measured = true)))
   })
 
   const shownSteps = STEPS.slice(1)
@@ -562,35 +627,29 @@
 
     <section class="stage" in:scale={{ start: 0.6, duration: 500, delay: 200 }}>
       <div class="fit" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
-        {#if overlayStage}
-          <div class="board" class:wobble style={`--size: ${layout.size}px; --columns: 1`}>
-            <div class="square">
-              <AreaSquare
-                {shades}
-                columns={overlayColumns}
-                columnsCut={overlayCut}
-                shadedColumns={overlayShaded}
-                onStripTap={step === 'overlayShade' && !watch && !busy ? toggleStrip : undefined}
-                pulse={pulseStrips}
-                label={`The overlay, cut into ${overlayColumns} ${overlayColumns === 1 ? 'strip' : 'strips'}`}
-              />
-            </div>
-          </div>
-        {:else}
-          <div class="board" class:wobble style={`--size: ${layout.size}px; --columns: ${layout.columns}`}>
+        <div class="shake" class:wobble>
+          <div class="lens" class:glide={measured && !reduceMotion} style={`width: ${Math.min(camera.lens, stageWidth + 2 * LENS_FADE)}px`}>
+          <div
+            class="world"
+            class:glide={measured && !reduceMotion}
+            style={`transform: scale(${camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)`}
+          >
             {#each range(shownCards) as c (c)}
               {@const counting = step === 'countAll' || step === 'countOverlap'}
-              <div class="square" in:scale={{ start: 0.7, duration: 250 }}>
+              {@const spot = stage.spots[c]}
+              <div
+                class="square"
+                style={`left: ${spot.x}px; top: ${spot.y}px; width: ${stage.S}px; height: ${stage.S}px`}
+                in:scale={{ start: 0.7, duration: 250 }}
+              >
                 <AreaSquare
                   {shades}
                   rows={cardRows}
                   rowsCut={cardCut}
                   shadedRows={shadedOn(c)}
-                  columns={at(step) >= at('slide') ? overlayColumns : 0}
+                  columns={landed ? overlayColumns : 0}
                   shadedColumns={overlayShaded}
-                  overlaid={at(step) >= at('slide')}
-                  {slid}
-                  slideDelay={reduceMotion ? 0 : c * 260}
+                  overlaid={landed}
                   counted={new Map(
                     [...(step === 'countAll' ? countedAll : step === 'countOverlap' ? countedOverlap : new Map<string, number>())]
                       .filter(([k]) => k.startsWith(`${c}:`))
@@ -609,8 +668,41 @@
                 />
               </div>
             {/each}
+
+            {#if step === 'slide'}
+              <!-- One see-through copy for each card, under the overlay, sliding out from under it onto its card. -->
+              {#each range(CARDS) as c (c)}
+                {@const spot = stage.spots[c]}
+                <div
+                  class="square copy"
+                  class:moving={slid}
+                  aria-hidden="true"
+                  style={`left: ${stage.overlayX}px; top: ${stage.overlayY}px; width: ${stage.S}px; height: ${stage.S}px; --to-x: ${spot.x - stage.overlayX}px; --to-y: ${spot.y - stage.overlayY}px; --delay: ${c * SLIDE_GAP}ms`}
+                >
+                  <AreaSquare {shades} columns={overlayColumns} shadedColumns={overlayShaded} seeThrough />
+                </div>
+              {/each}
+            {/if}
+
+            <!-- The overlay, beside the cards: drawn over the copies, so a copy only shows once it slides out from under it. -->
+            <div
+              class="square slot"
+              class:gone={slid}
+              style={`left: ${stage.overlayX}px; top: ${stage.overlayY}px; width: ${stage.S}px; height: ${stage.S}px; --delay: ${SLIDE_GAP * (CARDS - 1)}ms`}
+            >
+              <AreaSquare
+                {shades}
+                columns={overlayColumns}
+                columnsCut={overlayCut}
+                shadedColumns={overlayShaded}
+                onStripTap={step === 'overlayShade' && !watch && !busy ? toggleStrip : undefined}
+                pulse={step === 'overlayShade' ? pulseStrips : new Set()}
+                label={`The overlay, cut into ${overlayColumns} ${overlayColumns === 1 ? 'strip' : 'strips'}`}
+              />
+            </div>
           </div>
-        {/if}
+          </div>
+        </div>
       </div>
       {#if countMath}
         {#key countMath}
@@ -683,7 +775,7 @@
   .app {
     height: 100dvh;
     display: grid;
-    grid-template-rows: 104px auto minmax(0, 1fr) auto;
+    grid-template-rows: 176px auto minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
     position: relative;
@@ -776,9 +868,11 @@
     font: 700 clamp(16px, 1.8vw, 20px) / 1.3 var(--font);
   }
 
+  /* Above the island: where in the set, then the problem under it. */
   .where {
     grid-row: 1;
-    align-self: end;
+    align-self: start;
+    margin-top: 22px;
     justify-self: center;
     display: flex;
     align-items: center;
@@ -788,6 +882,15 @@
 
   .where.gone {
     opacity: 0;
+  }
+
+  /* On phones the row would run into the corner buttons, so the dots go under the count. */
+  @media (max-width: 560px) {
+    .where {
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 18px;
+    }
   }
 
   .progress {
@@ -856,22 +959,69 @@
   }
 
   .fit {
+    position: relative;
     min-height: 0;
-    display: grid;
-    place-items: center;
   }
 
-  .board {
-    display: grid;
-    grid-template-columns: repeat(var(--columns), var(--size));
-    grid-auto-rows: var(--size);
-    gap: 14px;
-    justify-content: center;
+  /* The wobble turns the whole view, around the middle of the screen. */
+  .shake {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* What the camera sees: just wide enough for what it's on, fading at its sides, so
+     whatever lies beside it slides into view as the camera pans or zooms out. */
+  .lens {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    overflow: hidden;
+    /* It can reach into the stage's side padding, so only that much ever fades. */
+    mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  }
+
+  /* The stage, with the camera's view of it centred: zoom, then look at a point. */
+  .world {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform-origin: 0 0;
+  }
+
+  .world.glide {
+    transition: transform 0.9s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  .lens.glide {
+    transition: width 0.9s cubic-bezier(0.65, 0, 0.35, 1);
   }
 
   .square {
-    width: var(--size);
-    height: var(--size);
+    position: absolute;
+  }
+
+  /* Hidden once the last copy has left it. */
+  .slot.gone {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0s var(--delay);
+  }
+
+  /* A see-through copy of the overlay: what's under it shows through, mixed with its colour. */
+  .copy {
+    mix-blend-mode: multiply;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .copy.moving {
+    opacity: 1;
+    transform: translate(var(--to-x), var(--to-y));
+    transition:
+      transform 0.65s cubic-bezier(0.5, 0, 0.25, 1) var(--delay),
+      opacity 0s var(--delay);
   }
 
   .wobble {
@@ -1091,6 +1241,10 @@
 
     .wobble {
       animation: none;
+    }
+
+    .copy.moving {
+      transition: none;
     }
   }
 </style>

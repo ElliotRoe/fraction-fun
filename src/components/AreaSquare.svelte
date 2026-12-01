@@ -18,12 +18,10 @@
     columns?: number
     columnsCut?: boolean
     shadedColumns?: Iterable<number>
-    /** The overlay lies on the card (or is sliding onto it). */
+    /** The overlay lies on the card. */
     overlaid?: boolean
-    /** While overlaid: false holds the overlay off to the right, ready to slide on. */
-    slid?: boolean
-    /** How long to wait before sliding on, in ms. */
-    slideDelay?: number
+    /** An overlay on its own, drawn see-through, for laying over something else (as it slides onto a card). */
+    seeThrough?: boolean
     /** Counted rows, with the running count shown at the row's end. */
     counted?: ReadonlyMap<number, number>
     /** Rows that can be tapped to count them. */
@@ -47,8 +45,7 @@
     columnsCut = true,
     shadedColumns = [],
     overlaid = false,
-    slid = true,
-    slideDelay = 0,
+    seeThrough = false,
     counted = new Map(),
     countable = new Set(),
     onRowTap,
@@ -66,8 +63,8 @@
   const colW = $derived(columns ? SIZE / columns : 0)
   const shadedRowSet = $derived(new Set(shadedRows))
   const shadedColumnSet = $derived(new Set(shadedColumns))
-  const overlayAlone = $derived(!rows && columns > 0)
-  const showOverlay = $derived(columns > 0 && (overlayAlone || overlaid))
+  const overlayAlone = $derived(!rows && columns > 0 && !seeThrough)
+  const showOverlay = $derived(columns > 0 && (!rows || overlaid))
   const range = (n: number) => Array.from({ length: n }, (_, i) => i)
   const badgeSize = $derived(Math.min(rowH * 0.62, 9))
 </script>
@@ -101,8 +98,7 @@
     <g
       class="overlay"
       class:alone={overlayAlone}
-      class:waiting={overlaid && !slid}
-      style={`transition-delay: ${slideDelay}ms`}
+      class:floating={seeThrough}
     >
       <rect class="sheet" x={X} y={X} width={SIZE} height={SIZE} rx="4" />
       <g clip-path={clip}>
@@ -262,11 +258,9 @@
     stroke-width: 0.9;
   }
 
-  /* Held off to the right, out of sight, until it slides on. */
-  .waiting {
-    transform: translateX(140%);
-    opacity: 0;
-    transition-duration: 0s;
+  /* Blended by whatever holds it, against what it's laid over. */
+  .floating {
+    mix-blend-mode: normal;
   }
 
   .counted {

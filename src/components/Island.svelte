@@ -33,7 +33,7 @@
   const fullSize = $derived(Math.min(width * 0.085, height * 0.16, 150))
   const scale = $derived(
     mode === 'pinned'
-      ? Math.min(34, width * 0.045) / fullSize
+      ? Math.min(50, width * 0.075) / fullSize
       : mode === 'answer'
         ? Math.min(64, width * 0.07) / fullSize
         : 1,
@@ -131,7 +131,7 @@
   }
 
   .pinned {
-    top: 52px;
+    top: 114px;
     background: #fff;
     /* Scaled down with the text, so it's drawn large here. */
     box-shadow: 0 0.25em 1em #2b2b3a1f;
@@ -139,7 +139,7 @@
 
   /* Swings down into the answer line: "¼ of 20 = 5". */
   .answer {
-    top: 150px;
+    top: 170px;
     transition:
       top 0.7s cubic-bezier(0.34, 1.45, 0.64, 1),
       transform 0.7s cubic-bezier(0.34, 1.45, 0.64, 1),
@@ -159,6 +159,8 @@
       margin 0.5s;
   }
 
+  /* Once pinned, only the problem is left: no "What is", no "?". */
+  .pinned .lead,
   .answer .lead {
     max-width: 0;
     opacity: 0;
@@ -170,6 +172,7 @@
     justify-items: center;
     font-size: 0.6em;
     line-height: 1;
+    transition: font-size 0.5s;
   }
 
   /* Its own element so the highlight's rounded corners can't bend it. */
@@ -206,7 +209,11 @@
   .mark {
     display: inline-grid;
     margin-left: -0.25em;
-    transition: margin 0.4s;
+    max-width: 1em;
+    transition:
+      margin 0.4s,
+      max-width 0.5s,
+      opacity 0.3s;
   }
 
   .mark > span {
@@ -224,6 +231,16 @@
 
   .answer .mark {
     margin-left: 0;
+  }
+
+  .pinned .mark {
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+  }
+
+  .pinned .fraction {
+    font-size: 0.75em;
   }
 
   .answer .q {

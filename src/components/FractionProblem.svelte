@@ -809,7 +809,7 @@
   .app {
     height: 100dvh;
     display: grid;
-    grid-template-rows: 104px auto minmax(0, 1fr) auto;
+    grid-template-rows: 176px auto minmax(0, 1fr) auto;
     /* Never wider than the screen, even if a row's content asks for more. */
     grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
@@ -914,9 +914,11 @@
     font: 700 clamp(16px, 1.8vw, 20px) / 1.3 var(--font);
   }
 
+  /* Above the island: where in the set, then the problem under it. */
   .where {
     grid-row: 1;
-    align-self: end;
+    align-self: start;
+    margin-top: 22px;
     justify-self: center;
     display: flex;
     align-items: center;
@@ -926,6 +928,15 @@
 
   .where.gone {
     opacity: 0;
+  }
+
+  /* On phones the row would run into the corner buttons, so the dots go under the count. */
+  @media (max-width: 560px) {
+    .where {
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 18px;
+    }
   }
 
   .progress {
