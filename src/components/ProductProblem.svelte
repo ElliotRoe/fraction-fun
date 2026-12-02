@@ -73,6 +73,8 @@
   let slid = $state(false)
   /** Count all: the number the student has typed. */
   let typed = $state('')
+  /** Count all: cells marked to help count, as "card:row:column"; marking fills the box. */
+  let marked = $state(new Set<string>())
   /** Count overlap: the selected cells, as "card:row:column". */
   let selected = $state(new Set<string>())
   /** Watch mode's drag across one card's overlap, as it grows. */
@@ -127,9 +129,10 @@
     step === 'countAll' ? typed !== '' : step === 'countOverlap' ? selected.size === overlapCells.length : true,
   )
 
-  /** Card `c`'s selected cells, as "row:column". */
-  const selectedOn = (c: number) =>
-    new Set([...selected].filter((k) => k.startsWith(`${c}:`)).map((k) => k.slice(k.indexOf(':') + 1)))
+  /** Card `c`'s cells in `set`, as "row:column". */
+  const cellsOn = (set: Set<string>, c: number) =>
+    new Set([...set].filter((k) => k.startsWith(`${c}:`)).map((k) => k.slice(k.indexOf(':') + 1)))
+  const selectedOn = (c: number) => cellsOn(selected, c)
 
   function promptFor(s: ProductStep): string {
     const name = (d: number, n = 2) => (d === 1 ? 'wholes' : fractionName(d, n))
@@ -151,13 +154,13 @@
     watch
       ? ''
       : step === 'cardShade'
-        ? `Tap or click the strips to shade${hasWholes(card) ? ' on the last card' : ''}.`
+        ? `Tap or drag the strips to shade${hasWholes(card) ? ' on the last card' : ''}.`
         : step === 'overlayShade'
-          ? 'Tap or click the strips to shade.'
+          ? 'Tap or drag the strips to shade.'
           : step === 'countAll'
-            ? 'Type how many cells make one card.'
+            ? 'Type the number, or tap and drag the cells.'
             : step === 'countOverlap'
-              ? 'Tap the overlap cells, or drag across a block of them.'
+              ? 'Tap or drag across the overlap cells.'
               : '',
   )
 
@@ -245,7 +248,10 @@
     watchDrag = null
     missedWith = undefined
     if (b <= at('countOverlap')) selected = new Set()
-    if (b <= at('countAll')) typed = ''
+    if (b <= at('countAll')) {
+      typed = ''
+      marked = new Set()
+    }
     if (b <= at('slide')) slid = false
     if (b <= at('overlayShade')) overlayShaded = new Set()
     if (b <= at('overlayStrips')) overlayCut = false
@@ -288,6 +294,8 @@
 
   /** −/+ on Cards, Card strips and Overlay strips. */
   function change(delta: number) {
+    // Once a step is confirmed it's playing out, and its value must stay as checked.
+    if (busy) return
     const [value, max] =
       step === 'cards' ? [cards, MAX_WHOLE_CARDS + 1] : step === 'cardStrips' ? [cardRows, MAX_DENOMINATOR] : [overlayColumns, MAX_DENOMINATOR]
     const next = value + delta
@@ -369,6 +377,21 @@
     }
     const grew = next.size > selected.size
     selected = next
+    if (grew) play('pop', { rate: Math.min(1.8, 0.9 + next.size * 0.02) })
+    else stepDown(0)
+  }
+
+  /** Count all: a tap toggles any cell, a drag adds a rectangle, and the box shows how many are marked. */
+  function mark(c: number, cells: [number, number][], how: 'toggle' | 'add') {
+    const next = new Set(marked)
+    for (const [r, col] of cells) {
+      const k = cellKey(c, r, col)
+      if (how === 'toggle' && next.has(k)) next.delete(k)
+      else next.add(k)
+    }
+    const grew = next.size > marked.size
+    marked = next
+    typed = next.size ? String(next.size) : ''
     if (grew) play('pop', { rate: Math.min(1.8, 0.9 + next.size * 0.02) })
     else stepDown(0)
   }
@@ -704,9 +727,15 @@
                   columns={landed ? overlayColumns : 0}
                   shadedColumns={overlayShaded}
                   overlaid={landed}
-                  selected={step === 'countOverlap' ? selectedOn(c) : new Set()}
-                  selectable={(r, col) => isOverlap(c, r, col)}
-                  onSelect={step === 'countOverlap' && !watch && !busy ? (cells, how) => select(c, cells, how) : undefined}
+                  selected={step === 'countOverlap' ? selectedOn(c) : step === 'countAll' ? cellsOn(marked, c) : new Set()}
+                  selectable={(r, col) => step === 'countAll' || isOverlap(c, r, col)}
+                  onSelect={watch || busy
+                    ? undefined
+                    : step === 'countOverlap'
+                      ? (cells, how) => select(c, cells, how)
+                      : step === 'countAll'
+                        ? (cells, how) => mark(c, cells, how)
+                        : undefined}
                   onRefuse={refuse}
                   dragging={step === 'countOverlap' && watchDrag?.card === c ? watchDrag.box : null}
                   onStripTap={step === 'cardShade' && c === LAST && !watch && !busy ? toggleStrip : undefined}
@@ -785,7 +814,7 @@
           <span class="label">{word}</span>
         </div>
       {:else}
-        <Stepper value={n} label={word} onMinus={() => change(-1)} onPlus={() => change(1)} {pulse} />
+        <div class="slot"><Stepper value={n} label={word} onMinus={() => change(-1)} onPlus={() => change(1)} {pulse} /></div>
       {/if}
     {:else if step === 'cardShade' || step === 'overlayShade'}
       {@const shaded = step === 'cardShade' ? cardShaded.size : overlayShaded.size}
@@ -1236,12 +1265,20 @@
     }
   }
 
+  /* The same height at every step, typed box included, so the stage above never
+     resizes between steps and the camera has no reason to move. */
   .picked {
     display: grid;
     justify-items: center;
     line-height: 1;
-    min-height: 76px;
+    height: 100px;
     align-content: center;
+  }
+
+  .slot {
+    height: 100px;
+    display: grid;
+    place-items: center;
   }
 
   /* Count all's box: a number, typed. */
@@ -1297,8 +1334,9 @@
       padding-bottom: 18px;
     }
 
-    .picked {
-      min-height: 64px;
+    .picked,
+    .slot {
+      height: 84px;
     }
 
     .picked .number {

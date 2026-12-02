@@ -110,12 +110,35 @@
     drag = { pointer: event.pointerId, from: cell, to: cell }
   }
 
+  // ——— Shading strips by tapping or dragging across them ———
+  // The first strip touched says which way the drag goes: shading if it was blank,
+  // unshading if it was shaded. Every strip the pointer then passes over follows.
+  let paint: { pointer: number; shade: boolean } | null = null
+  const stripShaded = (strip: number) => (rows ? shadedRowSet : shadedColumnSet).has(strip)
+
+  function stripDown(event: PointerEvent, strip: number) {
+    event.preventDefault()
+    if (!event.isPrimary) return
+    svg.setPointerCapture(event.pointerId)
+    paint = { pointer: event.pointerId, shade: !stripShaded(strip) }
+    onStripTap?.(strip)
+  }
+
+  function paintMove(event: PointerEvent) {
+    if (!paint || paint.pointer !== event.pointerId || !onStripTap) return
+    const [r, c] = cellAt(event)
+    const strip = rows ? r : c
+    if (stripShaded(strip) !== paint.shade) onStripTap(strip)
+  }
+
   function move(event: PointerEvent) {
+    paintMove(event)
     if (drag?.pointer !== event.pointerId) return
     drag = { ...drag, to: cellAt(event) }
   }
 
   function up(event: PointerEvent) {
+    if (paint?.pointer === event.pointerId) paint = null
     if (drag?.pointer !== event.pointerId) return
     const { from, to } = drag
     drag = null
@@ -136,7 +159,7 @@
 <svg
   class="square"
   class:faded
-  class:picking={!!onSelect}
+  class:picking={!!onSelect || !!onStripTap}
   viewBox="0 0 100 100"
   role="img"
   aria-label={label}
@@ -144,7 +167,10 @@
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
-  onpointercancel={() => (drag = null)}
+  onpointercancel={() => {
+    drag = null
+    paint = null
+  }}
 >
   <defs>
     <clipPath id={`clip-${uid}`}><rect x={X} y={X} width={SIZE} height={SIZE} rx="4" /></clipPath>
@@ -230,10 +256,7 @@
           role="button"
           tabindex="-1"
           aria-label={`Strip ${r + 1}${shadedRowSet.has(r) ? ', shaded' : ''}`}
-          onpointerdown={(e) => {
-            e.preventDefault()
-            onStripTap(r)
-          }}
+          onpointerdown={(e) => stripDown(e, r)}
         />
       {/each}
     {:else}
@@ -248,10 +271,7 @@
           role="button"
           tabindex="-1"
           aria-label={`Strip ${c + 1}${shadedColumnSet.has(c) ? ', shaded' : ''}`}
-          onpointerdown={(e) => {
-            e.preventDefault()
-            onStripTap(c)
-          }}
+          onpointerdown={(e) => stripDown(e, c)}
         />
       {/each}
     {/if}

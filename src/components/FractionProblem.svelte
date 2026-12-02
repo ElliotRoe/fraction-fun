@@ -305,6 +305,8 @@
 
   // ——— Groups ———
   function changeGroups(delta: number) {
+    // Once Chop! is pressed the cut is playing out, and the groups must stay as checked.
+    if (busy) return
     const value = groups + delta
     if (value < 1 || value > MAX_DENOMINATOR) return play('limit')
     groups = value

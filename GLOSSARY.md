@@ -222,7 +222,7 @@ The two shades a teacher picks for an activity, blue and yellow to start with, t
 _Avoid_: Theme
 
 **Count all**:
-The step where the student types how many cells make one card: the product's denominator. Nothing is tapped.
+The step where the student says how many cells make one card, the product's denominator: by typing it, or by marking cells (tapping or dragging, as in **Count overlap**), which fills in how many are marked.
 _Avoid_: Count total, row count
 
 **Count overlap**:
