@@ -95,6 +95,11 @@ export function stepUp(level: number) {
   blip(noteFor(level), noteFor(level) * 1.5)
 }
 
+/** A small rising chime for a step that's right; the fanfare is kept for the answer. */
+export function rightChime() {
+  blip(noteFor(5), noteFor(7))
+}
+
 /** The same blip falling, for −. */
 export function stepDown(level: number) {
   blip(noteFor(level) * 1.5, noteFor(level))

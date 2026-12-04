@@ -30,7 +30,7 @@
     stepsFor,
     type ProductStep,
   } from '../lib/productSteps'
-  import { isMuted, play, setMuted, stepDown, stepUp, swoosh, unlockAudio } from '../lib/sound'
+  import { isMuted, play, rightChime, setMuted, stepDown, stepUp, swoosh, unlockAudio } from '../lib/sound'
 
   type Props = {
     problem: Product
@@ -355,7 +355,7 @@
   function shade() {
     const [shaded, want] = step === 'cardShade' ? [cardShaded, card.numerator] : [overlayShaded, overlay.numerator]
     if (shaded.size !== want) return miss()
-    play('success', { volume: 0.4 })
+    rightChime()
     advance(600)
   }
 
@@ -428,7 +428,7 @@
         missedWith = n
         return miss()
       }
-      play('success', { volume: 0.4 })
+      rightChime()
     }
     advance(200)
   }
