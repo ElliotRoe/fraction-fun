@@ -9,6 +9,7 @@
   import BrandBox from '../components/BrandBox.svelte'
   import Confetti from '../components/Confetti.svelte'
   import FractionProblem from '../components/FractionProblem.svelte'
+  import DivisionProblem from '../components/DivisionProblem.svelte'
   import ProductProblem from '../components/ProductProblem.svelte'
   import SiteChrome from '../components/SiteChrome.svelte'
   import {
@@ -21,14 +22,15 @@
     type Activity,
   } from '../lib/activity'
   import type { Problem } from '../lib/problem'
-  import type { Product } from '../lib/product'
+  import type { Division } from '../lib/division'
+  import { COLOURS, type Product } from '../lib/product'
   import { newSeed, seeded } from '../lib/random'
   import { play, preloadSounds } from '../lib/sound'
 
   preloadSounds()
 
   let activity = $state<Activity | null>(null)
-  let problems = $state<Problem[] | Product[]>([])
+  let problems = $state<Problem[] | Product[] | Division[]>([])
   let broken = $state(false)
   /** The problem being worked, from 0; the set's length is the end screen. */
   let index = $state(0)
@@ -57,7 +59,12 @@
       url.searchParams.set('s', String(seed))
       history.replaceState(history.state, '', url)
     }
-    problems = found.kind === 'multiplying' ? studentProblems(found, random) : studentProblems(found, random)
+    problems =
+      found.kind === 'dividing'
+        ? studentProblems(found, random)
+        : found.kind === 'multiplying'
+          ? studentProblems(found, random)
+          : studentProblems(found, random)
     const p = Number(params.get('p'))
     index = Number.isInteger(p) && p >= 1 ? Math.min(p - 1, problems.length) : 0
     // The end screen has its own history entry; a problem's page makes its own.
@@ -102,7 +109,17 @@
 
 {#if activity && !finished}
   {#key index}
-    {#if activity.kind === 'multiplying'}
+    {#if activity.kind === 'dividing'}
+      <DivisionProblem
+        problem={problems[index] as Division}
+        colour={COLOURS[activity.colour].hex}
+        watch={activity.mode === 'watch'}
+        {index}
+        {total}
+        title={activity.title.trim()}
+        onNext={next}
+      />
+    {:else if activity.kind === 'multiplying'}
       <ProductProblem
         problem={problems[index] as Product}
         colours={activity.colours}

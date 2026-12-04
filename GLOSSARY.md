@@ -7,7 +7,7 @@ Fraction practice that a teacher makes as activities and shares with students as
 ### The site
 
 **Kind**:
-What sort of fraction practice an activity is, chosen from the New activity menu. Each kind has its own problems, problem settings and student screens. There are two: **Fraction of a whole** and **Multiplying fractions**.
+What sort of fraction practice an activity is, chosen from the New activity menu. Each kind has its own problems, problem settings and student screens. There are three: **Fraction of a whole**, **Multiplying fractions** and **Dividing fractions**.
 _Avoid_: Activity type, type, game, mode
 
 **Fraction of a whole**:
@@ -27,7 +27,7 @@ An activity's problems, worked one after another in order, with "Problem 3 of 5"
 _Avoid_: Practice set (Digit Drills' word, which keeps a score), quiz, round
 
 **Problem settings**:
-The editor's settings that make an activity's problems: for Fraction of a whole, a **Denominator** range, a **Whole** range, **Unit fractions only** and **How many** (5 to start with). Any problem can also be typed by hand.
+The editor's settings that make an activity's problems: for Fraction of a whole, a **Denominator** range, a **Whole** range, **Unit fractions only** and **How many** (5 to start with); for Dividing fractions, a **Dividend wholes** range, **Fraction part**, a **Divisor denominator** range, **Unit fractions only** and **No leftovers**. Any problem can also be typed by hand. Problems made from the settings are always in simplest form.
 _Avoid_: Generator, filters
 
 **Randomize per student**:
@@ -206,7 +206,7 @@ The other factor, always a fraction up to 1: a see-through square cut into verti
 _Avoid_: Transparency, sheet, top card
 
 **Strip**:
-One equal band of a card or an overlay.
+One equal band of a card, an overlay or a bar.
 _Avoid_: Group (that's Fraction of a whole), slice, part, section, piece, row, column
 
 **Cell**:
@@ -236,3 +236,43 @@ _Avoid_: Whole, one, full card
 **Multiplying fractions steps**:
 In order: **Question**, **Cards** (mixed and whole numbers only), **Card strips**, **Card shade** (skipped for a whole number), **Overlay strips**, **Overlay shade**, **Slide**, **Count all**, **Count overlap**, **Answer**.
 _Avoid_: Chop, keep (Fraction of a whole's food words)
+
+### Dividing fractions
+
+**Dividing fractions**:
+The kind where a student divides on a bar model, shown as a division problem (2 ÷ 3/4): the dividend is built from bars, built again cut into the divisor's strips, and the quotient is how many divisors fit in it.
+_Avoid_: Fraction division (in page copy), sharing
+
+**Dividend**, **Divisor**, **Quotient**:
+In 2 ÷ 3/4 = 2 2/3: what's divided (2, a whole number, fraction or mixed number), what it's divided by (3/4, a fraction up to 1), and the answer (2 2/3). The dividend can always be written in the divisor's strips, so the bars line up.
+_Avoid_: Top, bottom, answer (for quotient in page copy)
+
+**Bar**:
+One whole in the bar model, cut into equal strips. The dividend is a row of bars laid end to end.
+_Avoid_: Block, tape, rectangle, whole (on its own)
+
+**Strip label**:
+The faint fraction inside each strip saying what one strip of that bar is worth (1/4 in a bar cut into fourths).
+_Avoid_: Cell label
+
+**Leftover**:
+The shaded strips that don't fill a whole divisor once every whole one is counted, said as a part of one divisor (2 of the 3 strips a 3/4 needs is 2/3). It's the fraction part of the quotient.
+_Avoid_: Remainder (it reads as the R of whole-number division)
+
+**Dividing fractions steps**:
+In order: **Question**, **Dividend bars**, **Dividend shade**, **Divisor bars**, **Divisor shade**, **Group**, **Leftover** (only when there is one), **Answer**.
+
+**Bar colour**:
+The shade a teacher picks for a Dividing fractions activity's bars, blue to start with, from the same colours as the card and overlay colours.
+_Avoid_: Theme
+
+**Divisor group**:
+A run of strips together worth one divisor (three fourths, for ÷ 3/4), bracketed by the student; it can run on from one bar into the next. Students see it as "group"; the quotient's whole number is how many there are.
+_Avoid_: Group (on its own, in docs: that's Fraction of a whole's), bracket, set
+
+**Unit fractions only** (Dividing fractions setting):
+Every divisor is a unit fraction (÷ 1/3, ÷ 1/4), so every quotient is a whole number.
+
+**No leftovers**:
+The Dividing fractions setting where any divisor can come up but every quotient is a whole number (2 ÷ 2/3 = 3), so there's never a **Leftover** step.
+_Avoid_: No remainder, zero remainder

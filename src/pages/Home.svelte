@@ -13,6 +13,7 @@
     type SavedActivity,
   } from '../lib/activities.svelte'
   import AreaSquare from '../components/AreaSquare.svelte'
+  import BarPicture from '../components/BarPicture.svelte'
   import { displayTitle, isProblem, isReady, studentLink } from '../lib/activity'
   import { ITEM_WORDS } from '../lib/items'
   import { KINDS, kind, type KindName } from '../lib/kinds'
@@ -26,13 +27,15 @@
   let choosing = $state(false)
   const create = (name: KindName) => open(createActivity(name))
 
-  /** A card's problems, written out: "1/4 of 20, 3/4 of 24" or "2/3 × 3/4, 2 1/3 × 1/2". */
+  /** A card's problems, written out: "1/4 of 20, 3/4 of 24", "2/3 × 3/4, 2 1/3 × 1/2" or "2 ÷ 3/4". */
   function written(a: SavedActivity, count?: number): string {
     const ok = (_: unknown, i: number) => isProblem(a, i)
     const rows =
-      a.kind === 'multiplying'
-        ? a.problems.filter(ok).map((p) => `${p.a.trim()} × ${p.b.trim()}`)
-        : a.problems.filter(ok).map((p) => `${p.numerator}/${p.denominator} of ${p.whole}`)
+      a.kind === 'dividing'
+        ? a.problems.filter(ok).map((p) => `${p.a.trim()} ÷ ${p.b.trim()}`)
+        : a.kind === 'multiplying'
+          ? a.problems.filter(ok).map((p) => `${p.a.trim()} × ${p.b.trim()}`)
+          : a.problems.filter(ok).map((p) => `${p.numerator}/${p.denominator} of ${p.whole}`)
     return rows.slice(0, count).join(', ')
   }
 
@@ -40,7 +43,9 @@
   function summary(a: SavedActivity): string {
     const n = a.problems.length
     const look =
-      a.kind === 'multiplying'
+      a.kind === 'dividing'
+        ? `${COLOURS[a.colour].label} bars`
+        : a.kind === 'multiplying'
         ? `${COLOURS[a.colours.card].label} and ${COLOURS[a.colours.overlay].label.toLowerCase()}`
         : a.item === 'mixed'
           ? 'Mixed foods'
@@ -127,8 +132,9 @@
     <div>
       <h1>Your activities</h1>
       <p class="lede">
-        Each activity is a set of fraction problems, worked step by step with food cut into equal groups or
-        cards and see-through overlays, and shared with students as a link. They’re saved in this browser.
+        Each activity is a set of fraction problems, worked step by step with food cut into equal groups,
+        cards and see-through overlays, or bars cut into strips, and shared with students as a link. They’re saved
+        in this browser.
       </p>
     </div>
     <div class="top-actions">
@@ -185,7 +191,9 @@
       <li class="card">
         <a class="open" href={`/edit/${encodeURIComponent(a.id)}`}>
           <span class="thumb" aria-hidden="true">
-            {#if a.kind === 'multiplying'}
+            {#if a.kind === 'dividing'}
+              <BarPicture bars={1} strips={4} shaded={3} group={3} colour={COLOURS[a.colour].hex} />
+            {:else if a.kind === 'multiplying'}
               <AreaSquare rows={3} shadedRows={[0, 1]} columns={4} shadedColumns={[0, 1, 2]} overlaid shades={shades(a.colours)} />
             {:else}
               <Donut item={a.item === 'mixed' ? 'donut' : a.item} groups={1} chopped sprinkles={sample} />

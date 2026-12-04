@@ -1,10 +1,12 @@
 <script lang="ts">
   // The editor: one activity's title, problem settings, problems, item (or for
-  // Multiplying fractions, its card and overlay colours) and mode, and its student link. Every change is saved as it happens. Changing a setting or pressing
+  // Multiplying fractions, its card and overlay colours; for Dividing fractions, its bar
+  // colour) and mode, and its student link. Every change is saved as it happens. Changing a setting or pressing
   // New problems makes a new set, asking first if the problems were edited by hand;
   // How many adds problems to the end or takes them off the end.
   import { tick } from 'svelte'
   import AreaSquare from '../components/AreaSquare.svelte'
+  import BarPicture from '../components/BarPicture.svelte'
   import Donut, { type LandedSprinkle } from '../components/Donut.svelte'
   import Modal from '../components/Modal.svelte'
   import Page from '../components/Page.svelte'
@@ -26,6 +28,7 @@
     asMixed,
     COLOUR_NAMES,
     COLOURS,
+    formatFactor,
     parseRow,
     productIssues,
     productOf,
@@ -34,6 +37,8 @@
     type ProductRow,
   } from '../lib/product'
   import { PRODUCT_DENOMINATOR_LIMITS, WHOLE_CARD_LIMITS, type ProductPlan } from '../lib/productPlan'
+  import { divisionIssues, parseDivisionRow, quotientFactor } from '../lib/division'
+  import { DIVIDEND_WHOLE_LIMITS, DIVISOR_DENOMINATOR_LIMITS } from '../lib/divisionPlan'
 
   let { id }: { id: string } = $props()
 
@@ -42,6 +47,7 @@
   // An activity never changes kind, so each kind's view of it is fixed.
   const fa = activity?.kind === 'fractionOfWhole' ? activity : undefined
   const pa = activity?.kind === 'multiplying' ? activity : undefined
+  const da = activity?.kind === 'dividing' ? activity : undefined
 
   // ——— saving and the student link ———
 
@@ -138,6 +144,17 @@
     changeSettings(() => (pa.plan = { ...pa.plan, [key]: range }))
   }
 
+  function setDivisionRange(key: 'wholes' | 'divisorDenominators', from: number, to: number) {
+    if (!da) return
+    const range = fitRange([from, to], key === 'wholes' ? DIVIDEND_WHOLE_LIMITS : DIVISOR_DENOMINATOR_LIMITS)
+    changeSettings(() => (da.plan = { ...da.plan, [key]: range }))
+  }
+
+  function setDivisionSwitch(key: 'fraction' | 'noLeftovers', on: boolean) {
+    if (!da) return
+    changeSettings(() => (da.plan = { ...da.plan, [key]: on }))
+  }
+
   function setUnitOnly(on: boolean) {
     if (!activity) return
     changeSettings(() => (activity.plan = { ...activity.plan, unitOnly: on } as typeof activity.plan))
@@ -176,12 +193,19 @@
     save()
   }
 
-  /** A Multiplying fractions row's side, as typed: "2 1/3", "3" or "2/3". */
+  /** A Multiplying or Dividing fractions row's side, as typed: "2 1/3", "3" or "2/3". */
   function setSide(index: number, side: keyof ProductRow, text: string) {
-    if (!pa) return
-    pa.problems[index][side] = text
-    pa.edited = true
+    const rowed = pa ?? da
+    if (!rowed) return
+    rowed.problems[index][side] = text
+    rowed.edited = true
     save()
+  }
+
+  /** The quotient as the row's answer: "2 2/3". */
+  function quotientAnswer(row: ProductRow): string {
+    const p = parseDivisionRow(row)
+    return p ? formatFactor(quotientFactor(p)) : ''
   }
 
   /** The product as the row's answer: "21/12 = 1 9/12". */
@@ -221,6 +245,12 @@
   function setItem(choice: ItemChoice) {
     if (!fa) return
     fa.item = choice
+    save()
+  }
+
+  function setBarColour(colour: Colour) {
+    if (!da) return
+    da.colour = colour
     save()
   }
 
@@ -357,6 +387,35 @@
                 PRODUCT_DENOMINATOR_LIMITS,
                 `How many strips the overlay is cut into, ${PRODUCT_DENOMINATOR_LIMITS[0]} to ${PRODUCT_DENOMINATOR_LIMITS[1]}.`,
               )}
+            {:else if da}
+              {@render rangeRow(
+                'Dividend wholes',
+                (from, to) => setDivisionRange('wholes', from, to),
+                da.plan.wholes,
+                DIVIDEND_WHOLE_LIMITS,
+                `How many whole bars the dividend has, ${DIVIDEND_WHOLE_LIMITS[0]} to ${DIVIDEND_WHOLE_LIMITS[1]}. 0 makes fractions, with Fraction part on.`,
+              )}
+              <label class="switch-row">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={da.plan.fraction}
+                  onchange={(event) => setDivisionSwitch('fraction', event.currentTarget.checked)}
+                />
+                <span class="switch" aria-hidden="true"></span>
+                <span class="switch-text">
+                  <strong>Fraction part</strong>
+                  The dividend has a fraction part, like 1 ½ or ¾, not only wholes. It’s always one the divisor’s
+                  strips can show.
+                </span>
+              </label>
+              {@render rangeRow(
+                'Divisor denominator',
+                (from, to) => setDivisionRange('divisorDenominators', from, to),
+                da.plan.divisorDenominators,
+                DIVISOR_DENOMINATOR_LIMITS,
+                `How many strips each bar is cut into for the divisor, ${DIVISOR_DENOMINATOR_LIMITS[0]} to ${DIVISOR_DENOMINATOR_LIMITS[1]}.`,
+              )}
             {/if}
             <label class="switch-row">
               <input
@@ -368,13 +427,46 @@
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-text">
                 <strong>Unit fractions only</strong>
-                {#if pa}
+                {#if da}
+                  Every divisor is a unit fraction, like ÷ ⅓ or ÷ ¼, so every quotient is a whole number.
+                {:else if pa}
                   Every numerator is 1: ⅓ × ¼, 2 ½ × ⅓.
                 {:else}
                   Every numerator is 1: ¼ of 20, ⅓ of 12.
                 {/if}
               </span>
+              {#if da}
+                <span class="picture-card" aria-hidden="true">
+                  <span class="picture"><BarPicture bars={2} strips={3} shaded={6} group={1} colour={COLOURS[da.colour].hex} /></span>
+                  <span class="picture-label">2 ÷ ⅓ = 6</span>
+                </span>
+              {/if}
             </label>
+            {#if da}
+              <label class="switch-row" class:off={da.plan.unitOnly}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={da.plan.noLeftovers || da.plan.unitOnly}
+                  disabled={da.plan.unitOnly}
+                  onchange={(event) => setDivisionSwitch('noLeftovers', event.currentTarget.checked)}
+                />
+                <span class="switch" aria-hidden="true"></span>
+                <span class="switch-text">
+                  <strong>No leftovers</strong>
+                  {#if da.plan.unitOnly}
+                    Unit fractions never leave any. Turn off Unit fractions only for divisors like ⅔ that still divide
+                    evenly.
+                  {:else}
+                    Any divisor, but every quotient is a whole number, like 2 ÷ ⅔ = 3, so there’s never a Leftover step.
+                  {/if}
+                </span>
+                <span class="picture-card" aria-hidden="true">
+                  <span class="picture"><BarPicture bars={2} strips={3} shaded={6} group={2} colour={COLOURS[da.colour].hex} /></span>
+                  <span class="picture-label">2 ÷ ⅔ = 3</span>
+                </span>
+              </label>
+            {/if}
             {#if pa}
               <label class="switch-row">
                 <input
@@ -470,6 +562,25 @@
               class’s set uses.
             </p>
           </div>
+        {:else if da}
+          <fieldset class="group choice">
+            <legend>Bar colour</legend>
+            <div class="swatches">
+              {#each COLOUR_NAMES as colour (colour)}
+                <label class="swatch" class:on={da.colour === colour} title={COLOURS[colour].label}>
+                  <input
+                    type="radio"
+                    name="bar"
+                    value={colour}
+                    checked={da.colour === colour}
+                    onchange={() => setBarColour(colour)}
+                  />
+                  <span class="chip" style={`background: ${COLOURS[colour].hex}`} aria-hidden="true"></span>
+                  <span class="visually-hidden">{COLOURS[colour].label}</span>
+                </label>
+              {/each}
+            </div>
+          </fieldset>
         {/if}
 
         <fieldset class="group choice">
@@ -627,6 +738,46 @@
                 {/if}
               </li>
             {/each}
+          {:else if da}
+            {#each da.problems as row, i (i)}
+              {@const issues = divisionIssues(row)}
+              <li class="row" class:faulty={issues.length > 0}>
+                <span class="n" aria-hidden="true">{i + 1}</span>
+                <span class="sentence" role="group" aria-label={`Problem ${i + 1}`}>
+                  <span>What is</span>
+                  {@render side(i, row, 'a', 'Dividend', issues, '2')}
+                  <span>÷</span>
+                  {@render side(i, row, 'b', 'Divisor', issues, '3/4')}
+                  <span>?</span>
+                </span>
+                <span class="answer">
+                  {#if !issues.length}= <strong>{quotientAnswer(row)}</strong>{/if}
+                </span>
+                <button
+                  type="button"
+                  class="remove"
+                  aria-label={`Remove problem ${i + 1}`}
+                  disabled={da.problems.length <= 1}
+                  onclick={() => remove(i)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+                </button>
+                {#if issues.length}
+                  <div class="issues" role="alert">
+                    {#each issues as issue (issue.side + issue.message)}
+                      <p class="issue">
+                        {issue.message}
+                        {#if issue.suggestion && issue.side !== 'both'}
+                          {@const fix = issue.suggestion}
+                          {@const where = issue.side}
+                          Try <button type="button" class="suggestion" onclick={() => setSide(i, where, fix)}>{fix}</button>
+                        {/if}
+                      </p>
+                    {/each}
+                  </div>
+                {/if}
+              </li>
+            {/each}
           {/if}
         </ol>
         {#if activity.problems.length < MAX_PROBLEMS}
@@ -650,7 +801,7 @@
   {/if}
 {/if}
 
-{#snippet side(index: number, row: ProductRow, name: keyof ProductRow, label: string, issues: { side: string }[])}
+{#snippet side(index: number, row: ProductRow, name: keyof ProductRow, label: string, issues: { side: string }[], example = '2/3')}
   {@const bad = issues.some((issue) => issue.side === name || issue.side === 'both')}
   <input
     class="num factor"
@@ -659,7 +810,7 @@
     inputmode="text"
     autocomplete="off"
     spellcheck="false"
-    placeholder="2/3"
+    placeholder={example}
     aria-label={`Problem ${index + 1}: ${label}`}
     aria-invalid={bad ? 'true' : undefined}
     value={row[name]}
@@ -934,7 +1085,40 @@
     outline-offset: 2px;
   }
 
+  /* A small worked example beside a switch, as Digit Drills' Regrouping cards show one. */
+  .picture-card {
+    flex: none;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    width: 96px;
+    padding: 8px 6px 6px;
+    border: 1.5px solid #2b2b3a1f;
+    border-radius: 10px;
+    background: #fff;
+  }
+
+  .picture {
+    width: 84px;
+    height: 30px;
+  }
+
+  .picture-label {
+    color: var(--ink-soft);
+    font: 600 12px/1.2 var(--font-text);
+    white-space: nowrap;
+  }
+
+  .switch-row.off {
+    cursor: default;
+  }
+
+  .switch-row.off .switch {
+    opacity: 0.55;
+  }
+
   .switch-text {
+    flex: 1;
     display: grid;
     gap: 2px;
     color: var(--ink-soft);

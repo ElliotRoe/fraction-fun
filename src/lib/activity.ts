@@ -10,7 +10,16 @@ import { ITEMS, itemFromParams, type Item } from './items'
 import { kind, type KindName } from './kinds'
 import { DEFAULT_PLAN, MAX_PROBLEMS, parsePlan, makeProblems, planFits, storePlan, SET_SIZE, type Plan } from './plan'
 import { isValidProblem, modeFromParams, problemFromParams, type Mode, type Problem } from './problem'
-import { DEFAULT_COLOURS, isColour, parseRow, type Colours, type Product, type ProductRow } from './product'
+import { DEFAULT_COLOURS, isColour, parseRow, type Colour, type Colours, type Product, type ProductRow } from './product'
+import { parseDivisionRow, type Division, type DivisionRow } from './division'
+import {
+  DEFAULT_DIVISION_PLAN,
+  divisionPlanFits,
+  makeDivisionRows,
+  parseDivisionPlan,
+  storeDivisionPlan,
+  type DivisionPlan,
+} from './divisionPlan'
 import {
   DEFAULT_PRODUCT_PLAN,
   makeProductRows,
@@ -54,12 +63,34 @@ export type ProductActivity = Shared & {
   plan: ProductPlan
 }
 
+/** A Dividing fractions activity. */
+export type DivisionActivity = Shared & {
+  kind: 'dividing'
+  /** Each problem's dividend and divisor as written ("1 1/2", "3/4"); a row may not parse yet while it's typed. */
+  problems: DivisionRow[]
+  /** The bars' shade. */
+  colour: Colour
+  plan: DivisionPlan
+}
+
+/** The bar colour a Dividing fractions activity starts with. */
+export const DEFAULT_BAR_COLOUR: Colour = 'blue'
+
 /** An activity: a kind, its problem set, and how it's worked. */
-export type Activity = FractionActivity | ProductActivity
+export type Activity = FractionActivity | ProductActivity | DivisionActivity
 
 /** A new activity of a kind, with a fresh set from the default settings. */
 export function newActivity(kindName: KindName, random: () => number = Math.random): Activity {
   const shared: Shared = { title: '', mode: 'interactive', perStudent: false }
+  if (kindName === 'dividing') {
+    return {
+      ...shared,
+      kind: 'dividing',
+      problems: makeDivisionRows(DEFAULT_DIVISION_PLAN, SET_SIZE, random),
+      colour: DEFAULT_BAR_COLOUR,
+      plan: { ...DEFAULT_DIVISION_PLAN },
+    }
+  }
   if (kindName === 'multiplying') {
     return {
       ...shared,
@@ -88,6 +119,7 @@ export const itemFor = (choice: ItemChoice, index: number): Item =>
 
 /** True when a row in the activity's set is a real problem. */
 export function isProblem(activity: Activity, index: number): boolean {
+  if (activity.kind === 'dividing') return parseDivisionRow(activity.problems[index]) !== null
   return activity.kind === 'multiplying'
     ? parseRow(activity.problems[index]) !== null
     : isValidProblem(activity.problems[index])
@@ -99,13 +131,22 @@ export const isReady = (activity: Activity) =>
 
 /** True when the activity's settings allow at least one problem. */
 export const fits = (activity: Activity) =>
-  activity.kind === 'multiplying' ? productPlanFits(activity.plan) : planFits(activity.plan)
+  activity.kind === 'dividing'
+    ? divisionPlanFits(activity.plan)
+    : activity.kind === 'multiplying'
+      ? productPlanFits(activity.plan)
+      : planFits(activity.plan)
 
 /**
  * Replaces the activity's problems with `count` fresh ones from its settings. Returns
  * false (and changes nothing) when the settings allow none.
  */
 export function remakeProblems(activity: Activity, count: number, random: () => number = Math.random): boolean {
+  if (activity.kind === 'dividing') {
+    const made = makeDivisionRows(activity.plan, count, random)
+    if (made.length) activity.problems = made
+    return made.length > 0
+  }
   if (activity.kind === 'multiplying') {
     const made = makeProductRows(activity.plan, count, random)
     if (made.length) activity.problems = made
@@ -118,7 +159,10 @@ export function remakeProblems(activity: Activity, count: number, random: () => 
 
 /** Adds `count` fresh problems to the end of the set, or a blank row if the settings allow none. */
 export function addProblems(activity: Activity, count: number, random: () => number = Math.random) {
-  if (activity.kind === 'multiplying') {
+  if (activity.kind === 'dividing') {
+    const made = makeDivisionRows(activity.plan, count, random)
+    activity.problems.push(...(made.length ? made : [{ a: '', b: '' }]))
+  } else if (activity.kind === 'multiplying') {
     const made = makeProductRows(activity.plan, count, random)
     activity.problems.push(...(made.length ? made : [{ a: '', b: '' }]))
   } else {
@@ -133,8 +177,17 @@ export function addProblems(activity: Activity, count: number, random: () => num
  */
 export function studentProblems(activity: FractionActivity, random?: () => number): Problem[]
 export function studentProblems(activity: ProductActivity, random?: () => number): Product[]
-export function studentProblems(activity: Activity, random: () => number = Math.random): Problem[] | Product[] {
+export function studentProblems(activity: DivisionActivity, random?: () => number): Division[]
+export function studentProblems(activity: Activity, random: () => number = Math.random): Problem[] | Product[] | Division[] {
   const size = activity.problems.length || SET_SIZE
+  if (activity.kind === 'dividing') {
+    const own = activity.problems.map(parseDivisionRow).filter((p): p is Division => p !== null)
+    if (!activity.perStudent) return own
+    const fresh = makeDivisionRows(activity.plan, size, random)
+      .map(parseDivisionRow)
+      .filter((p): p is Division => p !== null)
+    return fresh.length ? fresh : own
+  }
   if (activity.kind === 'multiplying') {
     const own = activity.problems.map(parseRow).filter((p): p is Product => p !== null)
     if (!activity.perStudent) return own
@@ -149,18 +202,25 @@ export function studentProblems(activity: Activity, random: () => number = Math.
 // ——— the compact form ———
 
 export type StoredActivity = {
-  /** The kind's letter: "m" for Multiplying fractions; Fraction of a whole has none, as the first kind. */
+  /**
+   * The kind's letter: "m" for Multiplying fractions, "d" for Dividing fractions; Fraction
+   * of a whole has none, as the first kind.
+   */
   t?: string
   /** The title. */
   n: string
   /**
    * The problems. Fraction of a whole: [numerator, denominator, whole], null for a number
    * not typed yet. Multiplying fractions: the two factors as written, ["2 1/3", "3/4"].
+   * Dividing fractions: the dividend and divisor as written, ["1 1/2", "3/4"].
    */
   p: unknown[][]
   /** Fraction of a whole's item, or "mixed"; a donut when it's missing. */
   i?: string
-  /** Multiplying fractions' card and overlay colours; blue and yellow when it's missing. */
+  /**
+   * Multiplying fractions' card and overlay colours, blue and yellow when it's missing;
+   * Dividing fractions' bar colour, blue when it's missing.
+   */
   c?: string[]
   /** "w" for Watch; Interactive when it's missing. */
   m?: string
@@ -170,7 +230,7 @@ export type StoredActivity = {
   g?: Record<string, unknown>
 }
 
-const KIND_LETTERS: Partial<Record<KindName, string>> = { multiplying: 'm' }
+const KIND_LETTERS: Partial<Record<KindName, string>> = { multiplying: 'm', dividing: 'd' }
 
 const asNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : NaN)
 
@@ -178,7 +238,11 @@ export function toStored(activity: Activity): StoredActivity {
   const stored: StoredActivity = { n: activity.title, p: [] }
   const letter = KIND_LETTERS[activity.kind]
   if (letter) stored.t = letter
-  if (activity.kind === 'multiplying') {
+  if (activity.kind === 'dividing') {
+    stored.p = activity.problems.map(({ a, b }) => [a, b])
+    stored.g = storeDivisionPlan(activity.plan)
+    if (activity.colour !== DEFAULT_BAR_COLOUR) stored.c = [activity.colour]
+  } else if (activity.kind === 'multiplying') {
     stored.p = activity.problems.map(({ a, b }) => [a, b])
     stored.g = storeProductPlan(activity.plan)
     const { card, overlay } = activity.colours
@@ -213,6 +277,21 @@ export function fromStored(data: unknown, { forStudent = false } = {}): Activity
     title: typeof d.n === 'string' ? d.n : '',
     mode: d.m === 'w' ? 'watch' : 'interactive',
     perStudent: d.r === 1,
+  }
+  if (kindName === 'dividing') {
+    const problems: DivisionRow[] = rows
+      .map(([a, b]) => ({ a: typeof a === 'string' ? a : '', b: typeof b === 'string' ? b : '' }))
+      .filter((row) => !forStudent || parseDivisionRow(row) !== null)
+      .slice(0, MAX_PROBLEMS)
+    if (forStudent && !problems.length) return null
+    const [colour] = Array.isArray(d.c) ? d.c : []
+    return {
+      ...shared,
+      kind: 'dividing',
+      problems,
+      colour: isColour(colour) ? colour : DEFAULT_BAR_COLOUR,
+      plan: d.g ? parseDivisionPlan(d.g) : { ...DEFAULT_DIVISION_PLAN },
+    }
   }
   if (kindName === 'multiplying') {
     const problems: ProductRow[] = rows
