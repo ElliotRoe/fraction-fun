@@ -512,8 +512,8 @@
     picking = null
     press = { anchor: null, end: null, moved: false }
     lit = new Set(range(SIZE).map((k) => start + k))
-    play('pop', { rate: Math.min(1.8, 0.95 + made.size * 0.06) })
-    play('success', { volume: 0.25 })
+    // A blip that climbs with each group, not the fanfare: groups come many at a time.
+    stepUp(made.size - 1)
   }
 
   /** Group: a made group's bracket pressed, taking the group apart. */
