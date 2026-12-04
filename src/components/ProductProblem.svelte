@@ -1344,6 +1344,59 @@
     }
   }
 
+  /*
+    Short screens, such as a Chromebook with its browser bars (about 650px tall): the
+    fixed rows above and below the cards would otherwise leave the stage barely 100px
+    and the squares tiny. Everything around the stage tightens so it keeps most of the
+    height. The sizes are the same at every step, so the stage still never resizes.
+  */
+  @media (max-height: 720px) {
+    .app {
+      grid-template-rows: 112px auto minmax(0, 1fr) auto;
+    }
+
+    .where {
+      margin-top: 14px;
+    }
+
+    .prompt {
+      padding-top: 4px;
+    }
+
+    .prompt h2 {
+      font-size: clamp(20px, 2.4vw, 30px);
+    }
+
+    .stage {
+      padding: 8px 16px 10px;
+    }
+
+    .control {
+      gap: 8px;
+      padding: 4px 16px 14px;
+    }
+
+    .picked,
+    .slot {
+      height: 78px;
+    }
+
+    .picked .number {
+      font-size: 44px;
+    }
+
+    .typed input {
+      font-size: 40px;
+    }
+  }
+
+  /* A short phone: the progress row stacks in two lines, so the island sits lower. */
+  @media (max-height: 720px) and (max-width: 560px) {
+    .app {
+      grid-template-rows: 124px auto minmax(0, 1fr) auto;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .go.big {
       animation: none;

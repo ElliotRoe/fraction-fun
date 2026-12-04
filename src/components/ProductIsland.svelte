@@ -26,9 +26,15 @@
   let height = $state(innerHeight)
   let ready = $state(false)
 
+  /** A short screen (a Chromebook's, say): a smaller island, so the cards keep the height. Matches ProductProblem's media query. */
+  const short = $derived(height <= 720)
   const fullSize = $derived(Math.min(width * 0.075, height * 0.15, 140))
   const scale = $derived(
-    mode === 'pinned' ? Math.min(50, width * 0.075) / fullSize : mode === 'answer' ? Math.min(56, width * 0.065) / fullSize : 1,
+    mode === 'pinned'
+      ? Math.min(short ? 36 : 50, width * 0.075) / fullSize
+      : mode === 'answer'
+        ? Math.min(short ? 44 : 56, width * 0.065) / fullSize
+        : 1,
   )
 
   /** The highlight names for side `a` or `b`: the card's or the overlay's parts. */
@@ -260,6 +266,23 @@
     }
     40% {
       transform: scale(0.9);
+    }
+  }
+
+  /* Short screens: centred in ProductProblem's 112px top row, under the progress row. */
+  @media (max-height: 720px) {
+    .pinned {
+      top: 68px;
+    }
+
+    .answer {
+      top: 120px;
+    }
+  }
+
+  @media (max-height: 720px) and (max-width: 560px) {
+    .pinned {
+      top: 86px;
     }
   }
 
