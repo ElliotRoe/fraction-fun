@@ -24,7 +24,11 @@ export type SavedActivity = Activity & {
 
 type Stored = { id: string; savedAt: number; edited?: boolean; activity: unknown }
 
+/** Set when this browser has never kept a list, so the starter activity is saved once. */
+let firstVisit = false
+
 export const store = $state<{ list: SavedActivity[] }>({ list: load() })
+if (firstVisit) persist()
 
 function newId(): string {
   return crypto.randomUUID?.() ?? `a${Date.now()}${Math.random().toString(36).slice(2, 8)}`
@@ -33,6 +37,13 @@ function newId(): string {
 function load(): SavedActivity[] {
   const raw = read(LIST_KEY)
   const list: SavedActivity[] = []
+  // A teacher's first visit opens on one ready-made Fraction of a whole activity, so
+  // there's something to open, edit or share straight away. It's made once: after
+  // that the list is theirs, and deleting it leaves it deleted.
+  if (raw === null) {
+    firstVisit = true
+    return [starterActivity()]
+  }
   if (!Array.isArray(raw)) return list
   for (const s of raw as Stored[]) {
     const activity = fromStored(s?.activity)
@@ -41,6 +52,10 @@ function load(): SavedActivity[] {
     }
   }
   return list
+}
+
+function starterActivity(): SavedActivity {
+  return { ...newActivity('fractionOfWhole'), title: 'Example activity', id: newId(), savedAt: Date.now() }
 }
 
 export const getActivity = (id: string): SavedActivity | undefined => store.list.find((a) => a.id === id)
