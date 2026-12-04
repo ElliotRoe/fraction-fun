@@ -81,8 +81,10 @@
   let top = $state<Bar[]>([uncut()])
   /** The divisor's row, from Divisor bars on. */
   let bottom = $state<Bar[] | null>(null)
-  /** Group: the divisor groups made, by their place from the left (group 0 is strips 0 to SIZE − 1). */
+  /** Group: the divisor groups made, each by the strip it starts at, counted from the left. */
   let made = $state(new Set<number>())
+  /** Group: the group being made, as the strips tapped into it so far; null when none is. */
+  let picking = $state<{ start: number; length: number } | null>(null)
   /** The strips of the group just made, to flash. */
   let lit = $state(new Set<number>())
   /** Leftover: the fraction typed. */
@@ -136,9 +138,9 @@
           question: '',
           dividendBars: 'Add bars, then use ‹ › to cut each one into strips.',
           dividendShade: 'Tap or drag the strips. Tap a bar that isn’t cut to shade all of it.',
-          divisorBars: 'Use ‹ › under each bar to cut it.',
+          divisorBars: 'Use ‹ › to cut every bar at once.',
           divisorShade: 'Tap or drag the strips to shade.',
-          group: 'Tap or drag across the shaded strips to make groups. Tap a group to take it away.',
+          group: `Tap ${SIZE === 1 ? 'a shaded strip' : `${SIZE} shaded strips side by side`}, then tap the bracket to make a group. Tap a group’s bracket to take it apart.`,
           leftover: 'Type the fraction.',
           answer: '',
         }[step],
@@ -175,7 +177,14 @@
   /** The strips to tap on the third hint: unshaded ones when too few, shaded ones past the goal when too many. */
   const pulseStrips = $derived.by(() => {
     const out = new Set<string>()
-    if (!hint?.pulse || (step !== 'dividendShade' && step !== 'divisorShade')) return out
+    if (!hint?.pulse) return out
+    if (step === 'group') {
+      // The next strip to tap into the group being made, until it's ready to press.
+      const s = picking?.length === SIZE ? undefined : nextStrip()
+      if (s !== undefined) out.add(`${Math.floor(s / d)}:${s % d}`)
+      return out
+    }
+    if (step !== 'dividendShade' && step !== 'divisorShade') return out
     const goal = goalShading()
     row.forEach((b, i) => range(b.denominator).forEach((s) => b.shaded.has(s) !== goal[i].shaded.has(s) && out.add(`${i}:${s}`)))
     return out
@@ -260,6 +269,7 @@
     }
     if (b <= at('group')) {
       made = new Set()
+      picking = null
       lit = new Set()
     }
     if (b <= at('divisorShade') && bottom) bottom = bottom.map((bar) => ({ denominator: bar.denominator, shaded: new Set() }))
@@ -313,7 +323,10 @@
     stepDown(top.length - 1)
   }
 
-  /** ‹ › under a bar: fewer or more strips. */
+  /**
+   * ‹ › for fewer or more strips: under one bar for the dividend, whose whole bars and
+   * fraction bar differ; once for the whole row for the divisor, whose bars are all cut alike.
+   */
   function cut(bar: number, delta: number) {
     // Once a step is confirmed it's playing out, and its bars must stay as checked.
     if (busy) return
@@ -321,7 +334,8 @@
     if (!bars || (step !== 'dividendBars' && step !== 'divisorBars')) return
     const next = bars[bar].denominator + delta
     if (next < 1 || next > MAX_DENOMINATOR) return play('limit')
-    const changed = bars.map((b, i) => (i === bar ? { denominator: next, shaded: new Set<number>() } : b))
+    const all = step === 'divisorBars'
+    const changed = bars.map((b, i) => (all || i === bar ? { denominator: next, shaded: new Set<number>() } : b))
     if (step === 'dividendBars') top = changed
     else bottom = changed
     if (delta > 0) stepUp(next - 1)
@@ -374,30 +388,69 @@
     advance(700)
   }
 
-  /** Whether a press started by making groups or taking them away, so a drag keeps doing the same. */
-  let grouping: 'add' | 'remove' = 'add'
+  /** The group a strip is in, by the strip that group starts at, or undefined. */
+  const groupOf = (strip: number) => [...made].find((g) => strip >= g && strip < g + SIZE)
+  /** A strip the student can tap into a group: shaded, and in no group yet. */
+  const free = (strip: number) => strip >= 0 && strip < N && groupOf(strip) === undefined
+
+  /** Whether a press started by adding strips to the group being made or taking them off, so a drag keeps doing the same. */
+  let picks: 'add' | 'remove' = 'add'
 
   /**
-   * Group: a press on a shaded strip brackets the group it falls in, and a drag goes on
-   * bracketing each group it reaches; a press on a group takes it away, and so does the drag.
+   * Group: a tap on a shaded strip adds it to the group being made, which must stay one
+   * run of strips side by side, so only a strip at either end of it can join; a tap on
+   * either end strip takes it back off. A drag goes on doing the same to each strip.
    */
   function tapStrip(strip: number, how: 'start' | 'drag' = 'start') {
     if (busy) return
-    const g = Math.floor(strip / SIZE)
-    if (how === 'start') grouping = made.has(g) ? 'remove' : 'add'
-    if (grouping === 'remove') {
-      if (!made.has(g)) return
-      const next = new Set(made)
-      next.delete(g)
-      made = next
-      return stepDown(0)
+    const p = picking
+    const end = p ? p.start + p.length - 1 : -1
+    const atEnd = !!p && (strip === p.start || strip === end)
+    if (how === 'start') picks = atEnd ? 'remove' : 'add'
+    if (picks === 'remove') {
+      if (!p || !atEnd) return
+      const length = p.length - 1
+      picking = length ? { start: strip === p.start ? p.start + 1 : p.start, length } : null
+      return play('click', { volume: 0.5 })
     }
-    if (made.has(g)) return
-    // Only a whole group of shaded strips makes a group.
-    if (strip >= N || (g + 1) * SIZE > N) return how === 'start' ? refuse() : undefined
-    made = new Set([...made, g])
-    lit = new Set(range(SIZE).map((k) => g * SIZE + k))
+    const joins = !p || strip === p.start - 1 || strip === end + 1
+    if (!free(strip) || !joins) return how === 'start' ? refuse() : undefined
+    picking = p ? { start: Math.min(p.start, strip), length: p.length + 1 } : { start: strip, length: 1 }
+    play('pop', { rate: Math.min(1.8, 0.9 + picking.length * 0.08), volume: 0.6 })
+  }
+
+  /** The strip + adds and a third hint points to: on from the group being made, or the start of the first room for a whole group. */
+  function nextStrip(): number | undefined {
+    if (picking) {
+      const end = picking.start + picking.length
+      if (free(end)) return end
+      if (free(picking.start - 1)) return picking.start - 1
+      return undefined
+    }
+    for (let s = 0; s + SIZE <= N; s++) if (range(SIZE).every((k) => free(s + k))) return s
+    return range(N).find(free)
+  }
+
+  /** Group: the ready bracket pressed, making the group being made a divisor group. */
+  function makeGroup() {
+    if (busy) return
+    if (!picking || picking.length !== SIZE) return refuse()
+    const { start } = picking
+    made = new Set([...made, start])
+    picking = null
+    lit = new Set(range(SIZE).map((k) => start + k))
     play('pop', { rate: Math.min(1.8, 0.95 + made.size * 0.06) })
+    play('success', { volume: 0.25 })
+  }
+
+  /** Group: a made group's bracket pressed, taking the group apart. */
+  function unmake(start: number) {
+    if (busy || !made.has(start)) return
+    const next = new Set(made)
+    next.delete(start)
+    made = next
+    play('click', { volume: 0.5 })
+    stepDown(0)
   }
 
   function refuse() {
@@ -406,12 +459,22 @@
   }
 
   const brackets: Bracket[] = $derived(
-    [...made].sort((a, b) => a - b).map((g, i) => ({ start: g * SIZE, length: SIZE, number: i + 1 })),
+    [...made].sort((a, b) => a - b).map((g, i) => ({ start: g, length: SIZE, number: i + 1 })),
+  )
+
+  /** The group being made, as the screen shows it. */
+  const pending = $derived(
+    step === 'group' && picking
+      ? { ...picking, ready: picking.length === SIZE, pulse: !!hint?.pulse }
+      : null,
   )
 
   function doneGrouping() {
     if (made.size !== GROUPS) return miss()
     play('success', { volume: 0.4 })
+    // The groups slide together to the left, so whatever's left over sits at the end.
+    picking = null
+    made = new Set(range(GROUPS).map((g) => g * SIZE))
     advance(500)
   }
 
@@ -485,6 +548,7 @@
       cut,
       shadeStrip: (bar, strip) => setStrip(bar, strip, true),
       tapStrip,
+      makeGroup,
       groups: () => made.size,
       type: (n, dd) => {
         typedTop = n
@@ -508,16 +572,21 @@
       event.preventDefault()
       if (watch) return
       if (step === 'dividendBars') (more ? addBar : removeBar)()
+      else if (step === 'divisorBars') cut(0, more ? 1 : -1)
       else if (step === 'dividendShade' || step === 'divisorShade') shadeNext(more)
       else if (step === 'group' && more) {
-        const free = range(GROUPS).find((g) => !made.has(g))
-        if (free === undefined) play('limit')
-        else tapStrip(free * SIZE)
+        const s = nextStrip()
+        if (s === undefined) play('limit')
+        else tapStrip(s)
+      } else if (step === 'group' && picking) {
+        // − takes the last strip added back off.
+        tapStrip(picking.start + picking.length - 1)
       }
     } else if (event.key === 'Enter' || event.key === ' ') {
       if ((event.target as Element).closest?.('button, a, input, [role="button"]')) return
       event.preventDefault()
-      confirm()
+      if (step === 'group' && !watch && picking?.length === SIZE) makeGroup()
+      else confirm()
     }
   }
 
@@ -613,15 +682,19 @@
             colour={barColour}
             most={d}
             room={leftover ? ROOM : 0}
-            steppers={step === 'dividendBars' ? 'top' : step === 'divisorBars' ? 'bottom' : null}
+            steppers={step === 'dividendBars' ? 'top' : null}
             onCut={watch || busy ? undefined : cut}
             {cutPulse}
             shadeRow={step === 'dividendShade' ? 'top' : step === 'divisorShade' ? 'bottom' : null}
             onShade={watch || busy ? undefined : setStrip}
             pulse={pulseStrips}
+            pulseRow={step === 'group' ? 'bottom' : undefined}
             brackets={at(step) >= at('group') ? brackets : []}
             {leftover}
             onStripTap={step === 'group' && !watch && !busy ? tapStrip : undefined}
+            {pending}
+            onMake={step === 'group' && !watch && !busy ? makeGroup : undefined}
+            onUnmake={step === 'group' && !watch && !busy ? unmake : undefined}
             bracketRoom={at(step) >= at('group')}
             {lit}
           />
@@ -717,6 +790,25 @@
         </span>
         <span class="label">of a group</span>
       </div>
+    {:else if step === 'divisorBars' && bottom}
+      {@const den = bottom[0].denominator}
+      {@const word = den === 1 ? 'whole' : stripsName(den)}
+      {#if watch}
+        <div class="picked" aria-live="polite">
+          {#key den}<span class="number">{den}</span>{/key}
+          <span class="label">{word}</span>
+        </div>
+      {:else}
+        {@const way = cutPulse.size ? [...cutPulse.values()][0] : null}
+        <!-- The same ‹ word › as under each dividend bar, larger: one for the whole row. -->
+        <div class="slot">
+          <div class="cutter">
+            <button type="button" class:pulse={way === 'down'} aria-label="Fewer strips in every bar" disabled={den <= 1} onclick={() => cut(0, -1)}>‹</button>
+            <span class="name" aria-live="polite">{word}</span>
+            <button type="button" class:pulse={way === 'up'} aria-label="More strips in every bar" onclick={() => cut(0, 1)}>›</button>
+          </div>
+        </div>
+      {/if}
     {:else if step === 'divisorBars' || step === 'answer'}
       <div class="picked" aria-hidden="true"><span class="number">&nbsp;</span><span class="label">&nbsp;</span></div>
     {/if}
@@ -1074,6 +1166,57 @@
     line-height: 1;
     height: 100px;
     align-content: center;
+  }
+
+  /* The divisor row's ‹ word ›: the per-bar control's look, at the control's size. */
+  .cutter {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .cutter button {
+    width: 60px;
+    height: 60px;
+    flex: none;
+    border: none;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    font: 700 40px/1 var(--font);
+    padding: 0 0 5px;
+    box-shadow: 0 4px 0 #00000033;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .cutter button:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #00000033;
+  }
+
+  .cutter button:disabled {
+    visibility: hidden;
+  }
+
+  .cutter button.pulse {
+    animation: cutter-pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes cutter-pulse {
+    50% {
+      transform: scale(1.15);
+      box-shadow: 0 0 0 7px #ffd23f;
+    }
+  }
+
+  /* As wide as "elevenths", so the arrows never move as the word changes. */
+  .cutter .name {
+    width: 5.4em;
+    text-align: center;
+    font: 700 30px/1 var(--font);
+    color: var(--ink);
   }
 
   .slot {

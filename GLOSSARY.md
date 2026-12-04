@@ -267,8 +267,12 @@ The shade a teacher picks for a Dividing fractions activity's bars, blue to star
 _Avoid_: Theme
 
 **Divisor group**:
-A run of strips together worth one divisor (three fourths, for ÷ 3/4), bracketed by the student; it can run on from one bar into the next. Students see it as "group"; the quotient's whole number is how many there are.
+A run of strips side by side together worth one divisor (three fourths, for ÷ 3/4); it can run on from one bar into the next, and onto the next line. The student taps the strips into a **Group being made**, then makes it into a divisor group, numbered. Students see it as "group"; the quotient's whole number is how many there are.
 _Avoid_: Group (on its own, in docs: that's Fraction of a whole's), bracket, set
+
+**Group being made**:
+The strips a student has tapped so far towards the next **Divisor group**, counted as they go (1, 2, 3 …) under a faint bracket. A strip can join or leave only at either end, so it stays one run. Once it holds exactly one divisor's strips, the student presses its bracket to make the group; with too few or too many, it can't be made.
+_Avoid_: Selection, draft group, pending group
 
 **Unit fractions only** (Dividing fractions setting):
 Every divisor is a unit fraction (÷ 1/3, ÷ 1/4), so every quotient is a whole number.

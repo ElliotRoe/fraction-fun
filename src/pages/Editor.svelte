@@ -272,6 +272,25 @@
   }))
 
   const issuesFor = (problem: Problem) => problemIssues(problem)
+
+  /** Sets --room on the two columns: the window's height below where they start. */
+  function fitToWindow(node: HTMLElement) {
+    const fit = () => {
+      const scroller = node.closest('.scroller')
+      const top = node.getBoundingClientRect().top + (scroller?.scrollTop ?? 0)
+      node.style.setProperty('--room', `${Math.max(320, window.innerHeight - top - 24)}px`)
+    }
+    fit()
+    const watch = new ResizeObserver(fit)
+    if (node.parentElement) watch.observe(node.parentElement)
+    window.addEventListener('resize', fit)
+    return {
+      destroy() {
+        watch.disconnect()
+        window.removeEventListener('resize', fit)
+      },
+    }
+  }
 </script>
 
 {#snippet rangeRow(name: string, set: (from: number, to: number) => void, range: Range, limits: Range, help: string)}
@@ -350,7 +369,7 @@
       <p class="no-link" role="status">Fix the problems marked below to get a student link.</p>
     {/if}
 
-    <div class="layout">
+    <div class="layout" use:fitToWindow>
       <aside class="card settings" aria-labelledby="settings-title">
         <h2 id="settings-title">Settings</h2>
 
@@ -933,6 +952,17 @@
   @media (max-width: 900px) {
     .layout {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Side by side, Settings and Problems each scroll on their own, each as tall as the
+     window leaves room for under the title, so the page itself never has to scroll. */
+  @media (min-width: 901px) {
+    .layout > .card {
+      max-height: var(--room, none);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      align-content: start;
     }
   }
 

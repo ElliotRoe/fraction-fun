@@ -8,8 +8,12 @@
   // onto more lines when they don't fit, a whole number of bars to a line. Once the
   // divisor steps begin, the same bars are built again in a second row, each one straight
   // under its partner, so the shading lines up; the first row then shrinks to make room.
-  // Strips are shaded by tapping or dragging; on the divisor row, divisor groups show as
-  // numbered brackets, split in two where one runs over a line break.
+  // Bars on a line sit flush, so the bold outline between two bars is the only line
+  // there; the lines between strips inside a bar are thin and muted.
+  // Strips are shaded by tapping or dragging. On the divisor row the student taps strips
+  // into the group being made, under a ghost bracket that counts them; once it holds a
+  // whole group the bracket is a button that makes it. Divisor groups show as numbered
+  // brackets, split in two where one runs over a line break.
   import { stripsName } from '../lib/division'
   import type { Bar } from '../lib/division'
 
@@ -30,17 +34,24 @@
     /** The row the student shades by tapping and dragging. */
     shadeRow?: 'top' | 'bottom' | null
     onShade?: (bar: number, strip: number, on: boolean) => void
-    /** Strips that pulse on the third hint, as "bar:strip" on the row being shaded. */
+    /** Strips that pulse on the third hint, as "bar:strip" on `pulseRow`. */
     pulse?: Set<string>
+    /** The row whose strips `pulse` names: the row being shaded, unless said. */
+    pulseRow?: 'top' | 'bottom' | null
     /** Divisor groups, and the leftover's faint bracket with its ghost strips. */
     brackets?: Bracket[]
     leftover?: { start: number; length: number; ghost: number; label: string } | null
-    /** Group: a tap on the divisor row, as a strip counted from the left. */
     /**
      * Group: a press on the divisor row ('start'), and each strip a drag then reaches
      * ('drag'), as a strip counted from the left.
      */
     onStripTap?: (strip: number, how: 'start' | 'drag') => void
+    /** Group: the group being made, under a ghost bracket counting its strips; `ready` when it holds a whole group. */
+    pending?: { start: number; length: number; ready: boolean; pulse: boolean } | null
+    /** Group: the ready bracket pressed. */
+    onMake?: () => void
+    /** Group: a made group's bracket pressed, by the strip it starts at. */
+    onUnmake?: (start: number) => void
     /** Room above the divisor row for brackets: from the Group step on, so nothing moves when the first is made. */
     bracketRoom?: boolean
     /** Strips of the divisor row in a bracket just made, to flash. */
@@ -59,9 +70,13 @@
     shadeRow = null,
     onShade,
     pulse = new Set(),
+    pulseRow,
     brackets = [],
     leftover = null,
     onStripTap,
+    pending = null,
+    onMake,
+    onUnmake,
     bracketRoom = false,
     lit = new Set(),
   }: Props = $props()
@@ -71,7 +86,8 @@
   /** Scrolled to the bottom, when the bars are too many to fit: no fade at the bottom edge then. */
   let atEnd = $state(false)
 
-  const GAP_X = 12
+  /** The bars' outline: where two bars meet, their outlines lie on top of each other, so the line is no bolder. */
+  const EDGE = 3
   const LANE_STEPPER = 48
   const LANE_BRACKET = 38
   const ROW_GAP = 10
@@ -80,6 +96,7 @@
   const MAX_H = 112
   const MAX_BAR = 760
   const range = (n: number) => Array.from({ length: n }, (_, i) => i)
+  const pulseOn = $derived(pulseRow ?? shadeRow)
 
   /**
    * How many bars to a line, how big, and where everything goes. The bars are made as
@@ -97,7 +114,7 @@
     const minBar = steppers ? 150 : 48
     let best: { k: number; bar: number; h: number; score: number } | null = null
     for (let k = 1; k <= slots; k++) {
-      const bar = Math.min(MAX_BAR, (width - (k - 1) * GAP_X) / k)
+      const bar = Math.min(MAX_BAR, width / k)
       if (bar < minBar && k > 1) break
       const lines = Math.ceil(slots / k)
       const fit = ((height - (lines - 1) * LINE_GAP) / lines - fixed) / a
@@ -113,7 +130,7 @@
     const topH = h * topShare
     const pair = topH * 1 + h * (a - topShare) + fixed
     const total = lines * pair + (lines - 1) * LINE_GAP
-    const lineW = k * bar + (k - 1) * GAP_X
+    const lineW = k * bar
     const x0 = Math.max(0, (width - lineW) / 2)
     const y0 = Math.max(0, (height - total) / 2)
     const topLane = steppers === 'top' ? LANE_STEPPER : 0
@@ -121,14 +138,23 @@
     return { k, bar, h, topH, pair, total, x0, y0, topLane, bracketLane }
   })
 
-  /** Where bar `i` of a row sits; bars past the row's end are the leftover's ghost room. */
+  /**
+   * Where bar `i` of a row sits; bars past the row's end are the leftover's ghost room.
+   * `x` and `w` are its share of the line; `left` and `width` are where it's drawn, half
+   * an outline wider on a side where it meets another bar, so the two outlines overlap.
+   */
   function box(row: 'top' | 'bottom', i: number) {
     const { k, bar, h, topH, pair, x0, y0, topLane, bracketLane } = layout
+    const count = row === 'top' ? top.length : (bottom?.length ?? 0)
     const line = Math.floor(i / k)
-    const x = x0 + (i % k) * (bar + GAP_X)
+    const x = x0 + (i % k) * bar
+    const joinL = i % k > 0 && i < count
+    const joinR = i % k < k - 1 && i + 1 < count
+    const left = x - (joinL ? EDGE / 2 : 0)
+    const width = bar + (joinL ? EDGE / 2 : 0) + (joinR ? EDGE / 2 : 0)
     const base = y0 + line * (pair + LINE_GAP)
-    if (row === 'top') return { x, y: base, w: bar, h: topH, line }
-    return { x, y: base + topH + topLane + ROW_GAP + bracketLane, w: bar, h, line }
+    const y = row === 'top' ? base : base + topH + topLane + ROW_GAP + bracketLane
+    return { x, y, w: bar, h: row === 'top' ? topH : h, line, left, width, joinL, joinR }
   }
 
   /** Divisor-row strips are all one size once cut, so strip `f` from the left is in bar f ÷ d. */
@@ -178,6 +204,12 @@
 
   const shadedAt = (bar: number, strip: number) => (shadeRow === 'top' ? top : bottom ?? [])[bar]?.shaded.has(strip)
 
+  /** Rounded only at the ends of a run of bars, square where two meet. */
+  function corners(b: { joinL: boolean; joinR: boolean }) {
+    const [l, r] = [b.joinL ? 0 : 6, b.joinR ? 0 : 6]
+    return `${l}px ${r}px ${r}px ${l}px`
+  }
+
   function down(event: PointerEvent, row: 'top' | 'bottom', bar: number, strip: number) {
     if (row === 'bottom' && onStripTap) {
       event.preventDefault()
@@ -223,7 +255,7 @@
     <div
       class="bar"
       class:picking={(row === shadeRow && !!onShade) || (row === 'bottom' && !!onStripTap)}
-      style={`left: ${at.x}px; top: ${at.y}px; width: ${at.w}px; height: ${at.h}px; --colour: ${colour}`}
+      style={`left: ${at.left}px; top: ${at.y}px; width: ${at.width}px; height: ${at.h}px; border-radius: ${corners(at)}; --colour: ${colour}`}
       role="group"
       aria-label={`Bar ${i + 1}: ${b.denominator === 1 ? 'one whole' : `${b.denominator} ${stripsName(b.denominator)}`}, ${b.shaded.size} shaded`}
     >
@@ -234,7 +266,8 @@
         <div
           class="strip"
           class:shaded={b.shaded.has(s)}
-          class:pulse={row === shadeRow && pulse.has(`${i}:${s}`)}
+          class:pulse={row === pulseOn && pulse.has(`${i}:${s}`)}
+          class:held={row === 'bottom' && !!pending && flat >= pending.start && flat < pending.start + pending.length}
           class:lit={row === 'bottom' && lit.has(flat)}
           style={`left: ${(s / b.denominator) * 100}%; width: ${100 / b.denominator}%`}
           onpointerdown={(e) => down(e, row, i, s)}
@@ -308,18 +341,53 @@
           {/each}
         {/if}
 
-        {#each brackets as bracket (bracket.start)}
+        {#each brackets as bracket (bracket.number)}
           {#each pieces(bracket.start, bracket.length) as piece, n (n)}
-            <div
+            <svelte:element
+              this={onUnmake ? 'button' : 'div'}
+              type={onUnmake ? 'button' : undefined}
               class="bracket"
               class:open-start={!piece.first}
               class:open-end={!piece.last}
+              aria-label={onUnmake ? `Group ${bracket.number}: take it apart` : undefined}
+              onclick={onUnmake ? () => onUnmake(bracket.start) : undefined}
               style={`left: ${piece.x}px; top: ${piece.y - layout.bracketLane}px; width: ${piece.w}px; height: ${layout.bracketLane}px`}
             >
               {#if piece.w >= 28}<span class="number">{bracket.number}</span>{/if}
-            </div>
+            </svelte:element>
           {/each}
         {/each}
+
+        {#if pending && pending.length}
+          <!-- The group being made: a ghost bracket counting its strips, a button once it holds a whole group. -->
+          {@const parts = pieces(pending.start, pending.length)}
+          {@const widest = parts.reduce((best, p, n) => (p.w > parts[best].w ? n : best), 0)}
+          {#each parts as piece, n (n)}
+            <button
+              type="button"
+              class="bracket pending"
+              class:ready={pending.ready}
+              class:pulse={pending.ready && pending.pulse}
+              class:open-start={!piece.first}
+              class:open-end={!piece.last}
+              disabled={!pending.ready || !onMake}
+              aria-label={pending.ready ? `Make this group of ${pending.length}` : `${pending.length} picked`}
+              onclick={() => onMake?.()}
+              style={`left: ${piece.x}px; top: ${piece.y - layout.bracketLane}px; width: ${piece.w}px; height: ${layout.bracketLane}px`}
+            >
+              {#if n === widest}
+                <!-- The count sits over the middle of its piece, but never past the stage's edge. -->
+                {@const half = pending.ready ? 72 : 18}
+                {@const middle = Math.max(half, Math.min(width - half, piece.x + piece.w / 2))}
+                {#key pending.length}
+                  <span class="number" style={`left: ${middle - piece.x}px`}
+                    >{pending.ready ? `${pending.length} · Make group` : pending.length}</span
+                  >
+                {/key}
+              {/if}
+            </button>
+          {/each}
+        {/if}
       {/if}
     {/if}
   </div>
@@ -380,7 +448,8 @@
     bottom: 0;
     display: grid;
     place-items: center;
-    border-left: 2px solid var(--ink);
+    /* Inside a bar the lines are thin and muted; the bold outline is the bar's edge. */
+    border-left: 1.5px solid color-mix(in srgb, var(--ink) 38%, transparent);
     transition: background-color 0.2s;
   }
 
@@ -390,6 +459,12 @@
 
   .strip.shaded {
     background: var(--colour);
+  }
+
+  /* A strip in the group being made. */
+  .strip.held {
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent);
+    filter: brightness(1.08);
   }
 
   .strip.lit {
@@ -447,10 +522,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .stepper button:last-child {
-    background: var(--accent);
-  }
-
   .stepper button:active {
     transform: translateY(2px);
     box-shadow: 0 1px 0 #00000033;
@@ -471,7 +542,11 @@
     }
   }
 
+  /* A fixed slot as wide as the longest name ("elevenths"), so ‹ and › never move as
+     the word changes; on a narrow bar it shrinks with the bar, not with the word. */
   .name {
+    flex: 0 1 5.4em;
+    text-align: center;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -485,7 +560,23 @@
      break, each piece leaves its broken end open. */
   .bracket {
     pointer-events: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
     animation: bracket-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  button.bracket {
+    pointer-events: auto;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button.bracket:disabled {
+    cursor: default;
   }
 
   .bracket::before {
@@ -550,6 +641,71 @@
     border: 2px dashed var(--ink-soft);
   }
 
+  /* The group being made: a ghost of a bracket until it holds a whole group. */
+  .bracket.pending {
+    animation: none;
+  }
+
+  .bracket.pending::before {
+    border-style: dashed;
+    border-bottom: none;
+    opacity: 0.55;
+  }
+
+  .bracket.pending .number {
+    background: #fff;
+    color: var(--accent);
+    border: 2px dashed var(--accent);
+    animation: count-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  @keyframes count-in {
+    from {
+      transform: translateX(-50%) scale(0.6);
+    }
+  }
+
+  /* Ready: solid, raised, and asking to be pressed. */
+  .bracket.pending.ready::before {
+    border-style: solid;
+    border-bottom: none;
+    opacity: 1;
+  }
+
+  .bracket.pending.ready .number {
+    background: var(--accent);
+    color: #fff;
+    border: 2px solid #fff;
+    height: 30px;
+    padding: 0 12px;
+    white-space: nowrap;
+    font-size: 16px;
+    box-shadow: 0 3px 0 #00000033;
+    animation: ready-bob 1.6s ease-in-out infinite;
+  }
+
+  .bracket.pending.ready:active .number {
+    transform: translate(-50%, 2px);
+    box-shadow: 0 1px 0 #00000033;
+  }
+
+  @keyframes ready-bob {
+    50% {
+      transform: translate(-50%, -3px);
+    }
+  }
+
+  .bracket.pending.pulse .number {
+    animation: ready-pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes ready-pulse {
+    50% {
+      transform: translateX(-50%) scale(1.18);
+      box-shadow: 0 0 0 6px #ffd23f;
+    }
+  }
+
   .ghost {
     border: 2.5px dashed var(--ink-soft);
     border-radius: 4px;
@@ -565,6 +721,16 @@
     .ghost {
       transition: none;
       animation: none;
+    }
+
+    .bracket.pending .number,
+    .bracket.pending.ready .number {
+      animation: none;
+    }
+
+    .bracket.pending.pulse .number {
+      animation: none;
+      box-shadow: 0 0 0 6px #ffd23f;
     }
 
     .strip.pulse,

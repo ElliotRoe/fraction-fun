@@ -146,7 +146,7 @@ export function divisionHint(p: Division, step: DivisionStep, attempt: number, b
       ])
     case 'group':
       return say([
-        `Tap the shaded strips to make groups of ${writtenDivisor(p)}. Keep going until no group fits.`,
+        `Tap ${plural(size, 'shaded strip')} side by side, then tap the bracket to make a group of ${writtenDivisor(p)}. Keep going until no group fits.`,
         `Each group is ${plural(size, 'strip')}. ${n} strips make ${plural(groups, 'group')}.`,
       ])
     case 'leftover':
@@ -170,8 +170,10 @@ export type DivisionPlayer = {
   cut(bar: number, delta: number): void
   /** Dividend shade and Divisor shade: shades one strip. */
   shadeStrip(bar: number, strip: number): void
-  /** Group: taps a strip, counted across the divisor row. */
+  /** Group: taps a strip into the group being made, counted across the divisor row. */
   tapStrip(index: number): void
+  /** Group: presses the bracket of the group being made, once it holds a whole group. */
+  makeGroup(): void
   groups(): number
   type(numerator: string, denominator: string): void
   confirm(): void
@@ -236,9 +238,15 @@ export async function playDivisionStep(step: DivisionStep, p: Division, player: 
     case 'group': {
       const { groups, size } = quotientOf(p)
       await player.wait(250)
+      // Group by group: tap each strip, counting, then press the bracket.
       for (let g = player.groups(); g < groups; g = player.groups()) {
+        for (let k = 0; k < size; k++) {
+          if (!player.current()) return
+          player.tapStrip(g * size + k)
+          await player.wait(ramp(g, 360, 0.85, groups > 24 ? 50 : 130))
+        }
         if (!player.current()) return
-        player.tapStrip(g * size)
+        player.makeGroup()
         await player.wait(ramp(g, 650, 0.85, groups > 24 ? 90 : 260))
       }
       return done(350)

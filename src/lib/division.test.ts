@@ -280,6 +280,9 @@ describe('Watch mode', () => {
   function stage(p: Division) {
     let rows: Bar[] = []
     let groups = 0
+    /** The strips tapped into the group being made, in order; and each group made. */
+    let picked: number[] = []
+    const made: number[][] = []
     const typed = { n: '', d: '' }
     let confirms = 0
     const player: DivisionPlayer = {
@@ -288,7 +291,12 @@ describe('Watch mode', () => {
       removeBar: () => (rows = rows.slice(0, -1)),
       cut: (i, delta) => (rows = rows.map((b, k) => (k === i ? bar(b.denominator + delta) : b))),
       shadeStrip: (i, s) => (rows = rows.map((b, k) => (k === i ? bar(b.denominator, [...b.shaded, s]) : b))),
-      tapStrip: () => (groups += 1),
+      tapStrip: (strip) => picked.push(strip),
+      makeGroup: () => {
+        made.push(picked)
+        picked = []
+        groups += 1
+      },
       groups: () => groups,
       type: (n, d) => Object.assign(typed, { n, d }),
       confirm: () => (confirms += 1),
@@ -302,6 +310,7 @@ describe('Watch mode', () => {
       rows: () => rows,
       set: (r: Bar[]) => (rows = r),
       groups: () => groups,
+      made: () => made,
       typed,
       confirms: () => confirms,
     }
@@ -327,6 +336,11 @@ describe('Watch mode', () => {
     expect(divisorShadeRight(p, s.rows())).toBe(true)
     await playDivisionStep('group', p, s.player)
     expect(s.groups()).toBe(2)
+    // Each group's strips tapped one by one, side by side, before its bracket is pressed.
+    expect(s.made()).toEqual([
+      [0, 1, 2],
+      [3, 4, 5],
+    ])
     await playDivisionStep('leftover', p, s.player)
     expect(s.typed).toEqual({ n: '2', d: '3' })
   })
