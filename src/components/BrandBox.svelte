@@ -26,7 +26,7 @@
     background: #fff;
     box-shadow: 0 4px 16px #2b2b3a1f;
     color: var(--ink);
-    font: 700 19px/1 var(--font);
+    font: 700 19px/1 var(--font-brand);
     text-decoration: none;
   }
 

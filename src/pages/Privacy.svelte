@@ -30,14 +30,14 @@
 <style>
   h1 {
     margin: 0;
-    font: 700 clamp(30px, 6vw, 40px) / 1.1 var(--font);
+    font: 800 clamp(28px, 5vw, 34px) / 1.15 var(--font);
   }
 
   .card {
     padding: 24px 28px;
-    border-radius: 24px;
+    border: 1px solid #2b2b3a1f;
+    border-radius: 12px;
     background: #fff;
-    box-shadow: 0 6px 24px #2b2b3a1a;
     font: 400 17px/1.55 var(--font-text);
   }
 

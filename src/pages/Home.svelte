@@ -258,14 +258,14 @@
 
   h1 {
     margin: 0;
-    font: 700 clamp(30px, 6vw, 40px) / 1.1 var(--font);
+    font: 800 clamp(28px, 5vw, 34px) / 1.15 var(--font);
   }
 
   .lede {
     max-width: 44rem;
     margin: 6px 0 0;
     color: var(--ink-soft);
-    font: 400 18px/1.45 var(--font-text);
+    font: 400 16px/1.5 var(--font-text);
   }
 
   .top-actions {
@@ -281,10 +281,10 @@
   .empty {
     padding: 36px 24px;
     text-align: center;
-    border: 3px dashed #2b2b3a26;
-    border-radius: 24px;
+    border: 2px dashed #2b2b3a33;
+    border-radius: 12px;
     color: var(--ink-soft);
-    font: 400 18px/1.4 var(--font-text);
+    font: 400 17px/1.45 var(--font-text);
   }
 
   .empty p {
@@ -310,21 +310,21 @@
 
   .card {
     position: relative;
-    border-radius: 22px;
+    border: 1px solid #2b2b3a1f;
+    border-radius: 12px;
     background: #fff;
-    box-shadow: 0 6px 24px #2b2b3a14;
-    transition: box-shadow 0.15s;
+    transition: border-color 0.15s;
   }
 
   .card:hover {
-    box-shadow: 0 8px 28px #2b2b3a2a;
+    border-color: #2b2b3a4d;
   }
 
   .open {
     display: flex;
     gap: 14px;
     padding: 16px 18px;
-    border-radius: 22px;
+    border-radius: 12px;
     color: var(--ink);
     text-decoration: none;
   }
@@ -344,7 +344,7 @@
 
   .title {
     overflow: hidden;
-    font: 700 20px/1.2 var(--font);
+    font: 700 15px/1.3 var(--font);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -356,7 +356,7 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     color: var(--ink-soft);
-    font: 400 15px/1.45 var(--font-text);
+    font: 400 14.5px/1.5 var(--font-text);
     font-variant-numeric: tabular-nums;
   }
 
@@ -419,7 +419,7 @@
     border-radius: 10px;
     background: none;
     color: var(--ink);
-    font: 400 16px/1.3 var(--font-text);
+    font: 400 15px/1.35 var(--font-text);
     text-align: left;
   }
 
@@ -438,7 +438,7 @@
   }
 
   .menu button[role='menuitem'] b {
-    font: 700 17px/1.3 var(--font);
+    font: 700 15px/1.3 var(--font);
   }
 
   .menu button[role='menuitem'] small {

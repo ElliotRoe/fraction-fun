@@ -100,7 +100,7 @@
 <style>
   h1 {
     margin: 0;
-    font: 700 clamp(30px, 6vw, 40px) / 1.1 var(--font);
+    font: 800 clamp(28px, 5vw, 34px) / 1.15 var(--font);
   }
 
   .card {
@@ -110,9 +110,9 @@
     justify-content: space-between;
     gap: 16px 24px;
     padding: 22px 26px;
-    border-radius: 24px;
+    border: 1px solid #2b2b3a1f;
+    border-radius: 12px;
     background: #fff;
-    box-shadow: 0 6px 24px #2b2b3a1a;
   }
 
   .card > div:first-child {
@@ -121,7 +121,7 @@
 
   h2 {
     margin: 0 0 6px;
-    font: 700 22px/1.2 var(--font);
+    font: 800 19px/1.2 var(--font);
   }
 
   p {

@@ -685,19 +685,19 @@
 <style>
   .back-text {
     color: var(--go);
-    font: 700 18px/1.2 var(--font);
+    font: 600 15px/1.2 var(--font);
     text-decoration: none;
   }
 
   .missing {
     margin: 0;
-    font: 700 clamp(28px, 5vw, 36px) / 1.15 var(--font);
+    font: 800 clamp(24px, 4vw, 30px) / 1.15 var(--font);
   }
 
   .lede {
     margin: 0;
     color: var(--ink-soft);
-    font: 400 18px/1.45 var(--font-text);
+    font: 400 16px/1.5 var(--font-text);
   }
 
   .lede a {
@@ -742,7 +742,7 @@
     border-radius: 14px;
     background: transparent;
     color: var(--ink);
-    font: 700 clamp(26px, 4vw, 34px) / 1.2 var(--font);
+    font: 800 clamp(22px, 3.4vw, 28px) / 1.2 var(--font);
   }
 
   .title::placeholder {
@@ -769,7 +769,7 @@
   .no-link {
     margin: -8px 0 0;
     color: #a3261f;
-    font: 400 16px/1.4 var(--font-text);
+    font: 400 15px/1.45 var(--font-text);
   }
 
   .layout {
@@ -789,14 +789,14 @@
     display: grid;
     gap: 18px;
     padding: 22px;
-    border-radius: 24px;
+    border: 1px solid #2b2b3a1f;
+    border-radius: 12px;
     background: #fff;
-    box-shadow: 0 6px 24px #2b2b3a1a;
   }
 
   h2 {
     margin: 0;
-    font: 700 22px/1.2 var(--font);
+    font: 800 19px/1.2 var(--font);
   }
 
   .group {
@@ -818,7 +818,7 @@
   .range-name,
   legend {
     padding: 0;
-    font: 700 17px/1.2 var(--font);
+    font: 700 15px/1.25 var(--font);
   }
 
   legend {
@@ -834,7 +834,7 @@
 
   .to {
     color: var(--ink-soft);
-    font: 400 15px/1 var(--font-text);
+    font: 500 14px/1 var(--font-text);
   }
 
   .range-help,
@@ -842,7 +842,7 @@
     grid-column: 1 / -1;
     margin: 0;
     color: var(--ink-soft);
-    font: 400 14px/1.4 var(--font-text);
+    font: 400 13px/1.45 var(--font-text);
   }
 
   .note {
@@ -850,7 +850,7 @@
     padding: 8px 12px;
     border-radius: 12px;
     background: #fff1d6;
-    font: 400 15px/1.4 var(--font-text);
+    font: 400 14px/1.45 var(--font-text);
   }
 
   .box {
@@ -861,7 +861,7 @@
     background: var(--bg);
     color: var(--ink);
     text-align: center;
-    font: 700 20px/1 var(--font);
+    font: 600 17px/1 var(--font);
     -moz-appearance: textfield;
     appearance: textfield;
   }
@@ -938,12 +938,12 @@
     display: grid;
     gap: 2px;
     color: var(--ink-soft);
-    font: 400 14px/1.4 var(--font-text);
+    font: 400 13px/1.45 var(--font-text);
   }
 
   .switch-text strong {
     color: var(--ink);
-    font: 700 17px/1.2 var(--font);
+    font: 700 15px/1.25 var(--font);
   }
 
   /* Radios are visually replaced by the cards around them. */
@@ -961,8 +961,8 @@
 
   .item,
   .mode {
-    border: 2px solid #2b2b3a1a;
-    border-radius: 16px;
+    border: 1px solid #2b2b3a26;
+    border-radius: 10px;
     background: #fff;
     color: var(--ink-soft);
     cursor: pointer;
@@ -976,7 +976,7 @@
     justify-items: center;
     gap: 4px;
     padding: 8px 4px;
-    font: 700 15px/1.2 var(--font);
+    font: 600 14px/1.2 var(--font);
   }
 
   .thumb {
@@ -1063,12 +1063,12 @@
   .mode span {
     display: grid;
     gap: 2px;
-    font: 400 13px/1.3 var(--font-text);
+    font: 400 12.5px/1.35 var(--font-text);
   }
 
   .mode strong {
     color: var(--ink);
-    font: 700 16px/1.2 var(--font);
+    font: 700 15px/1.2 var(--font);
   }
 
   .problems-head {
@@ -1090,7 +1090,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font: 700 16px/1 var(--font);
+    font: 600 14px/1 var(--font);
   }
 
   .make .btn-ghost .dot {
@@ -1112,7 +1112,7 @@
     align-items: center;
     gap: 6px 12px;
     padding: 10px 12px;
-    border-radius: 18px;
+    border-radius: 10px;
     background: var(--bg);
   }
 
@@ -1128,7 +1128,7 @@
     border-radius: 50%;
     background: #fff;
     color: var(--ink-soft);
-    font: 700 15px/1 var(--font);
+    font: 600 13px/1 var(--font);
   }
 
   .sentence {
@@ -1136,7 +1136,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    font: 700 24px/1 var(--font);
+    font: 600 18px/1 var(--font);
   }
 
   .frac {
@@ -1160,7 +1160,7 @@
     background: #fff;
     color: var(--ink);
     text-align: center;
-    font: 700 22px/1 var(--font);
+    font: 600 17px/1 var(--font);
     -moz-appearance: textfield;
     appearance: textfield;
   }
@@ -1168,7 +1168,7 @@
   .frac .num {
     width: 50px;
     height: 34px;
-    font-size: 19px;
+    font-size: 16px;
   }
 
   .num.invalid {
@@ -1178,7 +1178,7 @@
 
   .answer {
     color: var(--ink-soft);
-    font: 700 22px/1 var(--font);
+    font: 700 17px/1 var(--font);
     white-space: nowrap;
   }
 
@@ -1226,7 +1226,7 @@
   .issue {
     margin: 0;
     color: var(--ink);
-    font: 400 15px/1.5 var(--font-text);
+    font: 400 14px/1.5 var(--font-text);
   }
 
   .suggestion {
@@ -1236,7 +1236,7 @@
     border-radius: 999px;
     background: #fff;
     color: var(--go);
-    font: 700 15px/1.3 var(--font);
+    font: 600 14px/1.3 var(--font);
   }
 
   .suggestion:hover {
@@ -1250,11 +1250,11 @@
     align-items: center;
     gap: 8px;
     padding: 10px 16px;
-    border: 2px dashed #2b2b3a33;
-    border-radius: 16px;
+    border: 1.5px dashed #2b2b3a40;
+    border-radius: 10px;
     background: none;
     color: var(--ink-soft);
-    font: 700 16px/1 var(--font);
+    font: 600 15px/1 var(--font);
   }
 
   .add:hover {
@@ -1264,7 +1264,7 @@
 
   .num.factor {
     width: 96px;
-    font-size: 20px;
+    font-size: 17px;
   }
 
   .swatches {
@@ -1361,7 +1361,7 @@
     }
 
     .sentence {
-      font-size: 20px;
+      font-size: 16px;
       gap: 6px;
     }
 

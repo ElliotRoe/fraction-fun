@@ -26,7 +26,11 @@
 </div>
 
 <style>
+  /* Teacher pages read in a plain sans: the playful Fredoka stays with students. */
   .scroller {
+    --font: var(--sans);
+    --font-text: var(--sans);
+    font-family: var(--sans);
     height: 100dvh;
     overflow-y: auto;
     user-select: text;

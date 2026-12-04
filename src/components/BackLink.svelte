@@ -18,7 +18,7 @@
     padding: 4px 10px 4px 4px;
     border-radius: 999px;
     color: var(--go);
-    font: 700 18px/1.2 var(--font);
+    font: 600 15px/1.2 var(--font);
     text-decoration: none;
   }
 
