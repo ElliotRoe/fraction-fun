@@ -31,7 +31,8 @@
     divisorBarsRight,
     divisorShadeRight,
     groupQuestion,
-    leftoverRight,
+    leftoverCutRight,
+    leftoverShadeRight,
     packed,
     playDivisionStep,
     writtenDivisor,
@@ -87,9 +88,10 @@
   let picking = $state<{ start: number; length: number } | null>(null)
   /** The strips of the group just made, to flash. */
   let lit = $state(new Set<number>())
-  /** Leftover: the fraction typed. */
-  let typedTop = $state('')
-  let typedBottom = $state('')
+  /** Leftover cut and Leftover shade: a bar one divisor group long, under the leftover, to measure it against. */
+  let groupBar = $state<Bar>({ denominator: 1, shaded: new Set() })
+  /** The leftover measured: its part of a group shows. */
+  let measured = $state(false)
   let attempts = $state(0)
   let wobble = $state(false)
   let busy = $state(false)
@@ -113,7 +115,8 @@
         divisorBars: 'divisorDenominator',
         divisorShade: 'dividend',
         group: 'divisor',
-        leftover: 'divisorNumerator',
+        leftoverCut: 'divisorNumerator',
+        leftoverShade: 'divisorNumerator',
       } as Partial<Record<DivisionStep, DivisionHighlight>>
     )[step] ?? null,
   )
@@ -126,7 +129,8 @@
       divisorBars: `Cut every bar into strips for ${divisorText}.`,
       divisorShade: `Shade ${written} again.`,
       group: groupQuestion(problem),
-      leftover: 'What part of a group is left over?',
+      leftoverCut: `Cut one group of ${divisorText} into its strips.`,
+      leftoverShade: 'What part of a group is left over?',
       answer: '',
     }[s]
   }
@@ -140,8 +144,12 @@
           dividendShade: 'Tap or drag the strips. Tap a bar that isn’t cut to shade all of it.',
           divisorBars: 'Use ‹ › to cut every bar at once.',
           divisorShade: 'Tap or drag the strips to shade.',
-          group: `Tap ${SIZE === 1 ? 'a shaded strip' : `${SIZE} shaded strips side by side`}, then tap the bracket to make a group. Tap a group’s bracket to take it apart.`,
-          leftover: 'Type the fraction.',
+          group:
+            SIZE === 1
+              ? 'Tap a shaded strip, then press the bracket to make a group. Tap a group’s bracket to take it away.'
+              : `Tap the first and last strip of a group of ${SIZE} (or drag), then press the bracket. Tap a group’s bracket to take it away.`,
+          leftoverCut: 'Use ‹ › to cut the group bar.',
+          leftoverShade: 'Tap or drag the group bar’s strips to shade what’s left over.',
           answer: '',
         }[step],
   )
@@ -171,6 +179,15 @@
     if (step === 'divisorBars' && bottom) {
       bottom.forEach((b, i) => b.denominator !== d && out.set(i, b.denominator < d ? 'up' : 'down'))
     }
+    if (step === 'leftoverCut' && groupBar.denominator !== SIZE) out.set(0, groupBar.denominator < SIZE ? 'up' : 'down')
+    return out
+  })
+
+  /** Leftover shade's third hint: the group bar's strips to tap, unshaded ones when too few, shaded ones past the leftover when too many. */
+  const groupPulse = $derived.by(() => {
+    const out = new Set<number>()
+    if (!hint?.pulse || step !== 'leftoverShade') return out
+    range(groupBar.denominator).forEach((k) => groupBar.shaded.has(k) !== k < LEFT && out.add(k))
     return out
   })
 
@@ -263,10 +280,9 @@
     showAnswer = false
     confetti?.clear()
     const b = at(back)
-    if (b <= at('leftover')) {
-      typedTop = ''
-      typedBottom = ''
-    }
+    if (b <= at('leftoverShade')) measured = false
+    if (b <= at('leftoverCut')) groupBar = { denominator: 1, shaded: new Set() }
+    else if (b <= at('leftoverShade')) groupBar = { denominator: groupBar.denominator, shaded: new Set() }
     if (b <= at('group')) {
       made = new Set()
       picking = null
@@ -393,35 +409,91 @@
   /** A strip the student can tap into a group: shaded, and in no group yet. */
   const free = (strip: number) => strip >= 0 && strip < N && groupOf(strip) === undefined
 
-  /** Whether a press started by adding strips to the group being made or taking them off, so a drag keeps doing the same. */
-  let picks: 'add' | 'remove' = 'add'
+  const lastOf = (run: { start: number; length: number }) => run.start + run.length - 1
 
   /**
-   * Group: a tap on a shaded strip adds it to the group being made, which must stay one
-   * run of strips side by side, so only a strip at either end of it can join; a tap on
-   * either end strip takes it back off. A drag goes on doing the same to each strip.
+   * Group: where a press began. `anchor` is the end of the group being made that stays put
+   * while a drag moves the other; `end` is the end strip pressed, which a tap (a press
+   * with no drag) takes back off.
    */
-  function tapStrip(strip: number, how: 'start' | 'drag' = 'start') {
+  let press: { anchor: number | null; end: number | null; moved: boolean } = { anchor: null, end: null, moved: false }
+
+  /** The run from `anchor` towards `to`: unbroken shaded, ungrouped strips, a whole group at most. */
+  function stretch(anchor: number, to: number) {
+    const dir = to >= anchor ? 1 : -1
+    let last = anchor
+    while (last !== to && free(last + dir) && Math.abs(last + dir - anchor) < SIZE) last += dir
+    return { start: Math.min(anchor, last), length: Math.abs(last - anchor) + 1 }
+  }
+
+  /** The group being made changes, with a pop for each strip added and a click for each taken off. */
+  function setPicking(next: { start: number; length: number } | null) {
+    const before = picking?.length ?? 0
+    const after = next?.length ?? 0
+    picking = next
+    if (after > before) play('pop', { rate: Math.min(1.8, 0.9 + after * 0.08), volume: 0.6 })
+    else if (after < before) play('click', { volume: 0.5 })
+  }
+
+  /**
+   * Group, on the divisor row: a press ('start'), each strip a drag then reaches ('drag'),
+   * and letting go ('end'). The group being made stays one run of shaded, ungrouped strips
+   * side by side, a whole group at most.
+   * - With none started, a press starts one.
+   * - A press further along adds that strip and every strip between, if none of them is
+   *   unshaded or grouped.
+   * - A press on either end strip takes it off, unless the press drags: then it moves that end.
+   * - A drag runs the group from the end that stays put to the strip under it, so dragging
+   *   back takes strips off again.
+   */
+  function tapStrip(strip: number, how: 'start' | 'drag' | 'end' = 'start') {
     if (busy) return
-    const p = picking
-    const end = p ? p.start + p.length - 1 : -1
-    const atEnd = !!p && (strip === p.start || strip === end)
-    if (how === 'start') picks = atEnd ? 'remove' : 'add'
-    if (picks === 'remove') {
-      if (!p || !atEnd) return
-      const length = p.length - 1
-      picking = length ? { start: strip === p.start ? p.start + 1 : p.start, length } : null
-      return play('click', { volume: 0.5 })
+    if (how === 'drag') {
+      if (press.anchor === null) return
+      press.moved = true
+      return setPicking(stretch(press.anchor, strip))
     }
-    const joins = !p || strip === p.start - 1 || strip === end + 1
-    if (!free(strip) || !joins) return how === 'start' ? refuse() : undefined
-    picking = p ? { start: Math.min(p.start, strip), length: p.length + 1 } : { start: strip, length: 1 }
-    play('pop', { rate: Math.min(1.8, 0.9 + picking.length * 0.08), volume: 0.6 })
+    if (how === 'end') {
+      const p = picking
+      if (p && press.end !== null && !press.moved) {
+        const length = p.length - 1
+        setPicking(length ? { start: press.end === p.start ? p.start + 1 : p.start, length } : null)
+      }
+      press = { anchor: null, end: null, moved: false }
+      return
+    }
+    const p = picking
+    press = { anchor: null, end: null, moved: false }
+    if (p && (strip === p.start || strip === lastOf(p))) {
+      press = { anchor: strip === p.start ? lastOf(p) : p.start, end: strip, moved: false }
+      return
+    }
+    if (!free(strip)) return refuse()
+    if (!p) {
+      press.anchor = strip
+      return setPicking({ start: strip, length: 1 })
+    }
+    if (strip > p.start && strip < lastOf(p)) return refuse()
+    // Further along: the run's far end stays put, and every strip up to this one joins.
+    const after = strip > lastOf(p)
+    const [far, near] = after ? [p.start, lastOf(p)] : [lastOf(p), p.start]
+    const dir = after ? 1 : -1
+    for (let s = near + dir; s !== strip; s += dir) if (!free(s)) return refuse()
+    if (p.length >= SIZE) return refuse()
+    press.anchor = far
+    setPicking(stretch(far, strip))
+  }
+
+  /** A whole tap, as Watch and the keyboard make one. */
+  function tapOnce(strip: number) {
+    tapStrip(strip, 'start')
+    tapStrip(strip, 'end')
   }
 
   /** The strip + adds and a third hint points to: on from the group being made, or the start of the first room for a whole group. */
   function nextStrip(): number | undefined {
     if (picking) {
+      if (picking.length >= SIZE) return undefined
       const end = picking.start + picking.length
       if (free(end)) return end
       if (free(picking.start - 1)) return picking.start - 1
@@ -438,6 +510,7 @@
     const { start } = picking
     made = new Set([...made, start])
     picking = null
+    press = { anchor: null, end: null, moved: false }
     lit = new Set(range(SIZE).map((k) => start + k))
     play('pop', { rate: Math.min(1.8, 0.95 + made.size * 0.06) })
     play('success', { volume: 0.25 })
@@ -465,7 +538,7 @@
   /** The group being made, as the screen shows it. */
   const pending = $derived(
     step === 'group' && picking
-      ? { ...picking, ready: picking.length === SIZE, pulse: !!hint?.pulse }
+      ? { ...picking, size: SIZE, ready: picking.length === SIZE, pulse: !!hint?.pulse }
       : null,
   )
 
@@ -478,24 +551,50 @@
     advance(500)
   }
 
-  /** Leftover: digits only, two at most. */
-  function onType(event: Event & { currentTarget: HTMLInputElement }, which: 'top' | 'bottom') {
-    const text = event.currentTarget.value.replace(/\D/g, '').slice(0, 2)
-    event.currentTarget.value = text
-    if (which === 'top') typedTop = text
-    else typedBottom = text
+  // ——— Leftover cut and Leftover shade ———
+  /** ‹ › under the group bar. */
+  function cutGroupBar(delta: number) {
+    if (busy || step !== 'leftoverCut') return
+    const next = groupBar.denominator + delta
+    if (next < 1 || next > MAX_DENOMINATOR) return play('limit')
+    groupBar = { denominator: next, shaded: new Set() }
+    if (delta > 0) stepUp(next - 1)
+    else stepDown(next - 1)
   }
 
-  function checkLeftover() {
-    if (typedTop === '' || typedBottom === '') return
-    if (!leftoverRight(problem, Number(typedTop), Number(typedBottom))) return miss()
+  function cutLeftover() {
+    if (!leftoverCutRight(problem, groupBar)) return miss()
+    play('chop')
+    advance(600)
+  }
+
+  /** Shades or clears one of the group bar's strips. */
+  function setGroupStrip(strip: number, on: boolean) {
+    if (busy || step !== 'leftoverShade') return
+    const shaded = new Set(groupBar.shaded)
+    if (on === shaded.has(strip)) return
+    if (on) shaded.add(strip)
+    else shaded.delete(strip)
+    groupBar = { denominator: groupBar.denominator, shaded }
+    if (on) play('pop', { rate: Math.min(1.8, 0.9 + shaded.size * 0.06) })
+    else stepDown(0)
+  }
+
+  /** The keyboard: shade the group bar's next strip, or clear its last. */
+  function shadeGroupNext(on: boolean) {
+    const order = range(groupBar.denominator)
+    const next = on ? order.find((k) => !groupBar.shaded.has(k)) : order.reverse().find((k) => groupBar.shaded.has(k))
+    if (next === undefined) return play('limit')
+    setGroupStrip(next, on)
+  }
+
+  function shadeLeftover() {
+    if (!leftoverShadeRight(problem, groupBar)) return miss()
     play('success', { volume: 0.4 })
-    advance(300)
-  }
-
-  /** Puts the cursor in the top box once it's on screen, opening a phone's number pad. */
-  function focusOnStart(node: HTMLInputElement, on: boolean) {
-    if (on) setTimeout(() => node.focus({ preventScroll: true }), 450)
+    // The shading slides to the left, under the leftover's strips, and its part of a group shows.
+    groupBar = { denominator: groupBar.denominator, shaded: new Set(range(LEFT)) }
+    measured = true
+    advance(1400)
   }
 
   // ——— Answer ———
@@ -526,7 +625,8 @@
     else if (step === 'divisorBars') cutDivisor()
     else if (step === 'dividendShade' || step === 'divisorShade') shade()
     else if (step === 'group') doneGrouping()
-    else if (step === 'leftover') checkLeftover()
+    else if (step === 'leftoverCut') cutLeftover()
+    else if (step === 'leftoverShade') shadeLeftover()
   }
 
   function confirm() {
@@ -547,13 +647,12 @@
       removeBar,
       cut,
       shadeStrip: (bar, strip) => setStrip(bar, strip, true),
-      tapStrip,
+      tapStrip: tapOnce,
       makeGroup,
       groups: () => made.size,
-      type: (n, dd) => {
-        typedTop = n
-        typedBottom = dd
-      },
+      cutGroupBar,
+      groupBar: () => groupBar,
+      shadeGroupStrip: (k) => setGroupStrip(k, true),
       confirm: act,
       start,
       next,
@@ -564,8 +663,6 @@
 
   function onKey(event: KeyboardEvent) {
     if (busy || autoplaying || (event.repeat && event.key === 'Enter')) return
-    // The leftover's boxes handle their own keys.
-    if ((event.target as Element).closest?.('input')) return
     const more = ['+', '=', 'ArrowRight', 'ArrowUp'].includes(event.key)
     const less = ['-', '_', 'ArrowLeft', 'ArrowDown'].includes(event.key)
     if (more || less) {
@@ -574,13 +671,15 @@
       if (step === 'dividendBars') (more ? addBar : removeBar)()
       else if (step === 'divisorBars') cut(0, more ? 1 : -1)
       else if (step === 'dividendShade' || step === 'divisorShade') shadeNext(more)
+      else if (step === 'leftoverCut') cutGroupBar(more ? 1 : -1)
+      else if (step === 'leftoverShade') shadeGroupNext(more)
       else if (step === 'group' && more) {
         const s = nextStrip()
         if (s === undefined) play('limit')
-        else tapStrip(s)
+        else tapOnce(s)
       } else if (step === 'group' && picking) {
         // − takes the last strip added back off.
-        tapStrip(picking.start + picking.length - 1)
+        setPicking(picking.length > 1 ? { start: picking.start, length: picking.length - 1 } : null)
       }
     } else if (event.key === 'Enter' || event.key === ' ') {
       if ((event.target as Element).closest?.('button, a, input, [role="button"]')) return
@@ -603,18 +702,19 @@
     divisorBars: 'Cut!',
     divisorShade: 'Shade!',
     group: 'Done!',
-    leftover: 'Check!',
+    leftoverCut: 'Cut!',
+    leftoverShade: 'Shade!',
     answer: 'Next!',
   }
   const goHidden = $derived(
     (step === 'answer' && !showAnswer) ||
-      (watch ? autoplaying : step === 'leftover' && (typedTop === '' || typedBottom === '')),
+      (watch && autoplaying),
   )
 
   /** The leftover's bracket: over the strips left, and dashed ghosts for the rest of a group. */
   const leftover = $derived(
-    step === 'leftover' || (step === 'answer' && LEFT)
-      ? { start: GROUPS * SIZE, length: LEFT, ghost: SIZE - LEFT, label: step === 'answer' ? `${LEFT}/${SIZE}` : '?' }
+    LEFT && at(step) >= at('leftoverCut')
+      ? { start: GROUPS * SIZE, length: LEFT, ghost: SIZE - LEFT, label: measured || step === 'answer' ? `${LEFT}/${SIZE}` : '?' }
       : null,
   )
 
@@ -696,6 +796,10 @@
             onMake={step === 'group' && !watch && !busy ? makeGroup : undefined}
             onUnmake={step === 'group' && !watch && !busy ? unmake : undefined}
             bracketRoom={at(step) >= at('group')}
+            focus={step === 'leftoverCut' || step === 'leftoverShade' ? { start: GROUPS * SIZE, length: LEFT } : null}
+            groupBar={LEFT && at(step) >= at('leftoverCut') ? { start: GROUPS * SIZE, bar: groupBar, length: SIZE } : null}
+            onShadeGroup={step === 'leftoverShade' && !watch && !busy ? setGroupStrip : undefined}
+            {groupPulse}
             {lit}
           />
         </div>
@@ -754,42 +858,30 @@
         {#key made.size}<span class="number">{made.size}</span>{/key}
         <span class="label">{made.size === 1 ? 'group' : 'groups'} of {divisorText}</span>
       </div>
-    {:else if step === 'leftover'}
-      <div class="picked typed">
-        <span class="fraction">
-          <input
-            value={typedTop}
-            inputmode="numeric"
-            pattern="[0-9]*"
-            autocomplete="off"
-            readonly={watch}
-            aria-label="Leftover: top number"
-            use:focusOnStart={!watch}
-            oninput={(e) => onType(e, 'top')}
-            onkeydown={(e) => {
-              if (e.key !== 'Enter') return
-              e.preventDefault()
-              ;(e.currentTarget.parentElement?.querySelector('input:last-child') as HTMLInputElement | null)?.focus()
-            }}
-          />
-          <span class="line"></span>
-          <input
-            value={typedBottom}
-            inputmode="numeric"
-            pattern="[0-9]*"
-            autocomplete="off"
-            readonly={watch}
-            aria-label="Leftover: bottom number"
-            oninput={(e) => onType(e, 'bottom')}
-            onkeydown={(e) => {
-              if (e.key !== 'Enter') return
-              e.preventDefault()
-              confirm()
-            }}
-          />
-        </span>
-        <span class="label">of a group</span>
+    {:else if step === 'leftoverShade'}
+      {@const n = groupBar.shaded.size}
+      <div class="picked" aria-live="polite">
+        {#key n}<span class="number">{n}</span>{/key}
+        <span class="label">{stripsName(groupBar.denominator, n)} of a group shaded</span>
       </div>
+    {:else if step === 'leftoverCut'}
+      {@const den = groupBar.denominator}
+      {@const word = den === 1 ? 'one group' : stripsName(den)}
+      {#if watch}
+        <div class="picked" aria-live="polite">
+          {#key den}<span class="number">{den}</span>{/key}
+          <span class="label">{word}</span>
+        </div>
+      {:else}
+        {@const way = cutPulse.get(0) ?? null}
+        <div class="slot">
+          <div class="cutter">
+            <button type="button" class:pulse={way === 'down'} aria-label="Fewer strips in the group bar" disabled={den <= 1} onclick={() => cutGroupBar(-1)}>‹</button>
+            <span class="name" aria-live="polite">{word}</span>
+            <button type="button" class:pulse={way === 'up'} aria-label="More strips in the group bar" onclick={() => cutGroupBar(1)}>›</button>
+          </div>
+        </div>
+      {/if}
     {:else if step === 'divisorBars' && bottom}
       {@const den = bottom[0].denominator}
       {@const word = den === 1 ? 'whole' : stripsName(den)}
@@ -1159,7 +1251,7 @@
     }
   }
 
-  /* The same height at every step, typed boxes included, so the stage above never resizes between steps. */
+  /* The same height at every step, every step’s controls included, so the stage above never resizes between steps. */
   .picked {
     display: grid;
     justify-items: center;
@@ -1287,43 +1379,6 @@
     color: var(--ink-soft);
   }
 
-  /* Leftover's boxes: a fraction, typed. */
-  .typed .fraction {
-    display: grid;
-    justify-items: center;
-    gap: 3px;
-  }
-
-  .typed .line {
-    width: 64px;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--ink);
-  }
-
-  .typed input {
-    width: 2.4ch;
-    padding: 0 6px;
-    border: 3px solid var(--ink);
-    border-radius: 12px;
-    background: #fff;
-    color: var(--ink);
-    text-align: center;
-    font: 700 30px/1.1 var(--font);
-    caret-color: var(--accent);
-  }
-
-  .typed input:focus-visible {
-    outline: 4px solid #ffd23f;
-    outline-offset: 2px;
-  }
-
-  .typed {
-    grid-auto-flow: column;
-    align-items: center;
-    gap: 12px;
-  }
-
   .instruction {
     margin: 0;
     font: 400 clamp(16px, 1.8vw, 20px) / 1.3 var(--font-text);
@@ -1365,9 +1420,6 @@
       font-size: 17px;
     }
 
-    .typed input {
-      font-size: 26px;
-    }
   }
 
   /* Short screens, such as a Chromebook with its browser bars (about 650px tall): everything round the stage tightens so the bars keep most of the height. */
@@ -1407,9 +1459,6 @@
       font-size: 44px;
     }
 
-    .typed input {
-      font-size: 24px;
-    }
   }
 
   @media (max-height: 720px) and (max-width: 560px) {

@@ -28,7 +28,8 @@ import {
   divisorBarsRight,
   divisorShadeRight,
   groupQuestion,
-  leftoverRight,
+  leftoverCutRight,
+  leftoverShadeRight,
   packed,
   playDivisionStep,
   type DivisionPlayer,
@@ -121,9 +122,10 @@ describe('the model', () => {
 })
 
 describe('steps', () => {
-  it('has a Leftover step only when there is one', () => {
-    expect(divisionStepsFor(division('2', '3/4'))).toContain('leftover')
-    expect(divisionStepsFor(division('2', '1/4'))).not.toContain('leftover')
+  it('has the Leftover steps only when there is a leftover', () => {
+    expect(divisionStepsFor(division('2', '3/4')).slice(-3)).toEqual(['leftoverCut', 'leftoverShade', 'answer'])
+    expect(divisionStepsFor(division('2', '1/4'))).not.toContain('leftoverCut')
+    expect(divisionStepsFor(division('2', '1/4'))).not.toContain('leftoverShade')
     expect(divisionStepsFor(division('2', '2/3'))).toEqual([
       'question',
       'dividendBars',
@@ -159,12 +161,13 @@ describe('steps', () => {
     expect(divisorShadeRight(p, [bar(4, [0, 1, 2, 3]), bar(4, [0])])).toBe(false)
   })
 
-  it('takes the leftover as any fraction worth it', () => {
+  it('measures the leftover against a group bar cut into a group’s strips', () => {
     const p = division('2', '3/4')
-    expect(leftoverRight(p, 2, 3)).toBe(true)
-    expect(leftoverRight(p, 4, 6)).toBe(true)
-    expect(leftoverRight(p, 2, 4)).toBe(false)
-    expect(leftoverRight(p, 2, 0)).toBe(false)
+    expect(leftoverCutRight(p, bar(3))).toBe(true)
+    expect(leftoverCutRight(p, bar(4))).toBe(false)
+    expect(leftoverShadeRight(p, bar(3, [0, 1]))).toBe(true)
+    expect(leftoverShadeRight(p, bar(3, [0]))).toBe(false)
+    expect(leftoverShadeRight(p, bar(6, [0, 1]))).toBe(false)
   })
 
   it('packs shading to the left', () => {
@@ -283,7 +286,7 @@ describe('Watch mode', () => {
     /** The strips tapped into the group being made, in order; and each group made. */
     let picked: number[] = []
     const made: number[][] = []
-    const typed = { n: '', d: '' }
+    let groupBar = bar(1)
     let confirms = 0
     const player: DivisionPlayer = {
       bars: () => rows,
@@ -298,7 +301,9 @@ describe('Watch mode', () => {
         groups += 1
       },
       groups: () => groups,
-      type: (n, d) => Object.assign(typed, { n, d }),
+      cutGroupBar: (delta) => (groupBar = bar(groupBar.denominator + delta)),
+      groupBar: () => groupBar,
+      shadeGroupStrip: (k) => (groupBar = bar(groupBar.denominator, [...groupBar.shaded, k])),
       confirm: () => (confirms += 1),
       start: () => {},
       next: () => {},
@@ -311,7 +316,7 @@ describe('Watch mode', () => {
       set: (r: Bar[]) => (rows = r),
       groups: () => groups,
       made: () => made,
-      typed,
+      groupBar: () => groupBar,
       confirms: () => confirms,
     }
   }
@@ -326,7 +331,7 @@ describe('Watch mode', () => {
     expect(s.confirms()).toBe(2)
   })
 
-  it('cuts and shades the divisor row, groups it and types the leftover', async () => {
+  it('cuts and shades the divisor row, groups it and measures the leftover', async () => {
     const p = division('2', '3/4')
     const s = stage(p)
     s.set([bar(1), bar(1)])
@@ -341,7 +346,9 @@ describe('Watch mode', () => {
       [0, 1, 2],
       [3, 4, 5],
     ])
-    await playDivisionStep('leftover', p, s.player)
-    expect(s.typed).toEqual({ n: '2', d: '3' })
+    await playDivisionStep('leftoverCut', p, s.player)
+    expect(leftoverCutRight(p, s.groupBar())).toBe(true)
+    await playDivisionStep('leftoverShade', p, s.player)
+    expect(leftoverShadeRight(p, s.groupBar())).toBe(true)
   })
 })

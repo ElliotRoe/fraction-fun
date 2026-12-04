@@ -14,6 +14,9 @@
   // into the group being made, under a ghost bracket that counts them; once it holds a
   // whole group the bracket is a button that makes it. Divisor groups show as numbered
   // brackets, split in two where one runs over a line break.
+  // For the leftover, the camera zooms in on its strips and everything else greys out;
+  // a group bar, one divisor group long, sits under them to measure them against. Like
+  // a bracket, it splits where it runs over a line break.
   import { stripsName } from '../lib/division'
   import type { Bar } from '../lib/division'
 
@@ -42,12 +45,12 @@
     brackets?: Bracket[]
     leftover?: { start: number; length: number; ghost: number; label: string } | null
     /**
-     * Group: a press on the divisor row ('start'), and each strip a drag then reaches
-     * ('drag'), as a strip counted from the left.
+     * Group: a press on the divisor row ('start'), each strip a drag then reaches ('drag'),
+     * and letting go ('end'), as a strip counted from the left.
      */
-    onStripTap?: (strip: number, how: 'start' | 'drag') => void
+    onStripTap?: (strip: number, how: 'start' | 'drag' | 'end') => void
     /** Group: the group being made, under a ghost bracket counting its strips; `ready` when it holds a whole group. */
-    pending?: { start: number; length: number; ready: boolean; pulse: boolean } | null
+    pending?: { start: number; length: number; size: number; ready: boolean; pulse: boolean } | null
     /** Group: the ready bracket pressed. */
     onMake?: () => void
     /** Group: a made group's bracket pressed, by the strip it starts at. */
@@ -56,6 +59,14 @@
     bracketRoom?: boolean
     /** Strips of the divisor row in a bracket just made, to flash. */
     lit?: Set<number>
+    /** Leftover: the divisor-row strips to zoom in on; everything else greys out. */
+    focus?: { start: number; length: number } | null
+    /** Leftover: the group bar, under the divisor row from strip `start`, `length` strips long. */
+    groupBar?: { start: number; length: number; bar: Bar } | null
+    /** Leftover shade: a tap or drag on the group bar's strip. */
+    onShadeGroup?: (strip: number, on: boolean) => void
+    /** Group bar strips that pulse on the third hint. */
+    groupPulse?: Set<number>
   }
 
   let {
@@ -79,17 +90,26 @@
     onUnmake,
     bracketRoom = false,
     lit = new Set(),
+    focus = null,
+    groupBar = null,
+    onShadeGroup,
+    groupPulse = new Set(),
   }: Props = $props()
 
   let width = $state(0)
   let height = $state(0)
   /** Scrolled to the bottom, when the bars are too many to fit: no fade at the bottom edge then. */
   let atEnd = $state(false)
+  /** How far the stage is scrolled, so the camera zooms into what's in view. */
+  let scrollY = $state(0)
 
   /** The bars' outline: where two bars meet, their outlines lie on top of each other, so the line is no bolder. */
   const EDGE = 3
   const LANE_STEPPER = 48
   const LANE_BRACKET = 38
+  /** The group bar: this far under the divisor row, and this tall beside a divisor bar. */
+  const GROUP_GAP = 12
+  const GROUP_SHARE = 0.75
   const ROW_GAP = 10
   const LINE_GAP = 18
   const MIN_H = 34
@@ -107,10 +127,11 @@
     const slots = Math.max(top.length, bottom?.length ?? 0, room, 1)
     const small = !!bottom
     const topShare = small ? 0.5 : 1
-    const a = small ? topShare + 1 : 1
+    const a = small ? topShare + 1 + (groupBar ? GROUP_SHARE : 0) : 1
     const fixed =
       (steppers === 'top' ? LANE_STEPPER : 0) +
-      (small ? ROW_GAP + (steppers === 'bottom' ? LANE_STEPPER : 0) + (bracketRoom ? LANE_BRACKET : 0) : 0)
+      (small ? ROW_GAP + (steppers === 'bottom' ? LANE_STEPPER : 0) + (bracketRoom ? LANE_BRACKET : 0) : 0) +
+      (small && groupBar ? GROUP_GAP : 0)
     const minBar = steppers ? 150 : 48
     let best: { k: number; bar: number; h: number; score: number } | null = null
     for (let k = 1; k <= slots; k++) {
@@ -179,11 +200,60 @@
     return out
   }
 
+  /** The group bar as one piece per line it's on; `from` is how many strips' width come before the piece. */
+  const groupPieces = $derived.by(() => {
+    if (!groupBar || !bottom || !width) return []
+    let from = 0
+    return pieces(groupBar.start, groupBar.length).map((piece) => {
+      const strips = Math.round(piece.w / (layout.bar / per))
+      const out = { ...piece, y: piece.y + layout.h + GROUP_GAP, h: layout.h * GROUP_SHARE, from }
+      from += strips
+      return out
+    })
+  })
+
+  /**
+   * The camera: zoomed in on the leftover and its group bar, or not at all. It moves the
+   * whole drawing, so everything keeps its place and only the view changes.
+   */
+  const camera = $derived.by(() => {
+    if (!focus || !bottom || !width || !height) return { scale: 1, x: 0, y: 0 }
+    const run = pieces(focus.start, Math.max(focus.length, groupBar?.length ?? 0))
+    if (!run.length) return { scale: 1, x: 0, y: 0 }
+    const left = Math.min(...run.map((p) => p.x)) - 12
+    const right = Math.max(...run.map((p) => p.x + p.w)) + 12
+    const top = Math.min(...run.map((p) => p.y)) - layout.bracketLane - 8
+    const bottomEdge = Math.max(...run.map((p) => p.y + layout.h)) + (groupBar ? GROUP_GAP + layout.h * GROUP_SHARE : 0) + 12
+    const scale = Math.max(1, Math.min(2.4, width / (right - left), height / (bottomEdge - top)))
+    const full = Math.max(layout.total + layout.y0 * 2, height)
+    // The focus in the middle of the view, but no empty space past the drawing's edges.
+    const x = Math.min(0, Math.max(width - width * scale, width / 2 - scale * (left + right) / 2))
+    const y = Math.min(scrollY, Math.max(scrollY + height - full * scale, scrollY + height / 2 - scale * (top + bottomEdge) / 2))
+    return { scale, x, y }
+  })
+
+  /** Leftover: what greys out. */
+  const dimBar = (row: 'top' | 'bottom', i: number) =>
+    !!focus && (row === 'top' || i * per >= focus.start + focus.length || (i + 1) * per <= focus.start)
+  const dimStrip = (flat: number) => !!focus && (flat < focus.start || flat >= focus.start + focus.length)
+
   const labelSize = (w: number, h: number) => Math.min(15, w * 0.42, h * 0.32)
 
   // ——— tapping and dragging ———
   let content: HTMLDivElement | undefined = $state()
   let paint: { pointer: number; on: boolean } | null = null
+  /** Leftover shade's drag on the group bar: whether it shades or clears. */
+  let paintGroup: { pointer: number; on: boolean } | null = null
+
+  function downGroup(event: PointerEvent, strip: number) {
+    if (!onShadeGroup || !groupBar) return
+    event.preventDefault()
+    const on = !groupBar.bar.shaded.has(strip)
+    paintGroup = { pointer: event.pointerId, on }
+    content?.setPointerCapture(event.pointerId)
+    onShadeGroup(strip, on)
+  }
+
   /** Group's drag: the strip it was last over. */
   let grouping: { pointer: number; last: number } | null = null
 
@@ -191,7 +261,7 @@
   function stripAt(clientX: number, clientY: number, row = shadeRow): [number, number] | null {
     if (!content || !row) return null
     const rect = content.getBoundingClientRect()
-    const [x, y] = [clientX - rect.left, clientY - rect.top]
+    const [x, y] = [(clientX - rect.left) / camera.scale, (clientY - rect.top) / camera.scale]
     const bars = row === 'top' ? top : bottom ?? []
     for (let i = 0; i < bars.length; i++) {
       const b = box(row, i)
@@ -227,6 +297,13 @@
   }
 
   function move(event: PointerEvent) {
+    if (paintGroup && event.pointerId === paintGroup.pointer && onShadeGroup && groupBar) {
+      // The camera may be zoomed, so the strip under the pointer is found on screen.
+      const el = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-group-strip]')
+      const k = el ? Number(el.getAttribute('data-group-strip')) : -1
+      if (k >= 0 && groupBar.bar.shaded.has(k) !== paintGroup.on) onShadeGroup(k, paintGroup.on)
+      return
+    }
     if (grouping && event.pointerId === grouping.pointer && onStripTap) {
       const at = stripAt(event.clientX, event.clientY, 'bottom')
       const flat = at ? at[0] * per + at[1] : -1
@@ -243,7 +320,11 @@
 
   function up(event: PointerEvent) {
     if (paint?.pointer === event.pointerId) paint = null
-    if (grouping?.pointer === event.pointerId) grouping = null
+    if (paintGroup?.pointer === event.pointerId) paintGroup = null
+    if (grouping?.pointer === event.pointerId) {
+      onStripTap?.(grouping.last, 'end')
+      grouping = null
+    }
   }
 </script>
 
@@ -255,6 +336,7 @@
     <div
       class="bar"
       class:picking={(row === shadeRow && !!onShade) || (row === 'bottom' && !!onStripTap)}
+      class:dim={dimBar(row, i)}
       style={`left: ${at.left}px; top: ${at.y}px; width: ${at.width}px; height: ${at.h}px; border-radius: ${corners(at)}; --colour: ${colour}`}
       role="group"
       aria-label={`Bar ${i + 1}: ${b.denominator === 1 ? 'one whole' : `${b.denominator} ${stripsName(b.denominator)}`}, ${b.shaded.size} shaded`}
@@ -268,6 +350,7 @@
           class:shaded={b.shaded.has(s)}
           class:pulse={row === pulseOn && pulse.has(`${i}:${s}`)}
           class:held={row === 'bottom' && !!pending && flat >= pending.start && flat < pending.start + pending.length}
+          class:dim={row === 'bottom' && !dimBar(row, i) && dimStrip(flat)}
           class:lit={row === 'bottom' && lit.has(flat)}
           style={`left: ${(s / b.denominator) * 100}%; width: ${100 / b.denominator}%`}
           onpointerdown={(e) => down(e, row, i, s)}
@@ -304,16 +387,21 @@
 
 <div
   class="model"
-  class:scrolls={layout.total + layout.y0 * 2 > height + 1 && !atEnd}
+  class:scrolls={layout.total + layout.y0 * 2 > height + 1 && !atEnd && !focus}
+  class:zoomed={!!focus}
   bind:clientWidth={width}
   bind:clientHeight={height}
-  onscroll={(e) => (atEnd = e.currentTarget.scrollTop + height >= e.currentTarget.scrollHeight - 4)}
+  onscroll={(e) => {
+    if (focus) return
+    scrollY = e.currentTarget.scrollTop
+    atEnd = e.currentTarget.scrollTop + height >= e.currentTarget.scrollHeight - 4
+  }}
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="content"
     bind:this={content}
-    style={`height: ${Math.max(layout.total + layout.y0 * 2, height)}px`}
+    style={`height: ${Math.max(layout.total + layout.y0 * 2, height)}px; transform: translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`}
     onpointermove={move}
     onpointerup={up}
     onpointercancel={up}
@@ -341,12 +429,57 @@
           {/each}
         {/if}
 
+        {#if groupBar}
+          <!-- The group bar: one divisor group long, a window per line onto one bar. -->
+          {@const stripW = layout.bar / per}
+          {@const gw = stripW * groupBar.length}
+          {@const den = groupBar.bar.denominator}
+          {#each groupPieces as piece, n (n)}
+            <div
+              class="group-bar"
+              class:picking={!!onShadeGroup}
+              class:open-start={!piece.first}
+              class:open-end={!piece.last}
+              style={`left: ${piece.x}px; top: ${piece.y}px; width: ${piece.w}px; height: ${piece.h}px; --colour: ${colour}`}
+              role="group"
+              aria-label={n === 0 ? `Group bar: ${den === 1 ? 'one group' : `${den} ${stripsName(den)}`}, ${groupBar.bar.shaded.size} shaded` : undefined}
+            >
+              <div class="group-inner" style={`left: ${-piece.from * stripW}px; width: ${gw}px`}>
+                {#each range(den) as k (k)}
+                  {@const size = labelSize(gw / den, piece.h)}
+                  <div
+                    class="strip"
+                    class:shaded={groupBar.bar.shaded.has(k)}
+                    class:pulse={groupPulse.has(k)}
+                    data-group-strip={k}
+                    style={`left: ${(k / den) * 100}%; width: ${100 / den}%`}
+                    onpointerdown={(e) => downGroup(e, k)}
+                  >
+                    <!-- Big enough to read once the camera has zoomed in. -->
+                    {#if size * camera.scale >= 9}
+                      <span class="label" style={`font-size: ${Math.max(size, 9 / camera.scale)}px`}>{den === 1 ? '1 group' : `1/${den}`}</span>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            </div>
+            <!-- The outline on top, so the strips inside line up with the divisor row's exactly. -->
+            <div
+              class="group-outline"
+              class:open-start={!piece.first}
+              class:open-end={!piece.last}
+              style={`left: ${piece.x}px; top: ${piece.y}px; width: ${piece.w}px; height: ${piece.h}px`}
+            ></div>
+          {/each}
+        {/if}
+
         {#each brackets as bracket (bracket.number)}
           {#each pieces(bracket.start, bracket.length) as piece, n (n)}
             <svelte:element
               this={onUnmake ? 'button' : 'div'}
               type={onUnmake ? 'button' : undefined}
               class="bracket"
+              class:dim={!!focus}
               class:open-start={!piece.first}
               class:open-end={!piece.last}
               aria-label={onUnmake ? `Group ${bracket.number}: take it apart` : undefined}
@@ -377,11 +510,11 @@
             >
               {#if n === widest}
                 <!-- The count sits over the middle of its piece, but never past the stage's edge. -->
-                {@const half = pending.ready ? 72 : 18}
+                {@const half = pending.ready ? 84 : 26}
                 {@const middle = Math.max(half, Math.min(width - half, piece.x + piece.w / 2))}
                 {#key pending.length}
                   <span class="number" style={`left: ${middle - piece.x}px`}
-                    >{pending.ready ? `${pending.length} · Make group` : pending.length}</span
+                    >{pending.ready ? `${pending.length}/${pending.size} · Make group` : `${pending.length}/${pending.size}`}</span
                   >
                 {/key}
               {/if}
@@ -403,6 +536,83 @@
 
   .content {
     position: relative;
+    transform-origin: 0 0;
+    transition: transform 0.8s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  /* Zoomed in: the view stays put, so the camera alone decides what shows. */
+  .model.zoomed {
+    overflow: hidden;
+  }
+
+  /* Leftover: everything but the leftover and its group bar greys out, still there. */
+  .dim {
+    filter: grayscale(1);
+    opacity: 0.3;
+  }
+
+  .strip.dim {
+    opacity: 0.35;
+  }
+
+  .group-bar {
+    position: absolute;
+    overflow: hidden;
+    background: #fff;
+    border-radius: 6px;
+    animation: group-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.5s backwards;
+    transition:
+      left 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      top 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      width 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      height 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  .group-outline {
+    position: absolute;
+    border: 3px solid var(--ink);
+    border-radius: 6px;
+    pointer-events: none;
+    animation: group-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.5s backwards;
+    transition:
+      left 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      top 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      width 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      height 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  /* Where the group bar runs over a line break, each piece's broken end is dashed and square. */
+  .group-bar.open-start,
+  .group-outline.open-start {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  .group-outline.open-start {
+    border-left-style: dashed;
+  }
+
+  .group-bar.open-end,
+  .group-outline.open-end {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .group-outline.open-end {
+    border-right-style: dashed;
+  }
+
+  .group-inner {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+  }
+
+  @keyframes group-in {
+    from {
+      transform: translateY(-16px);
+      opacity: 0;
+    }
   }
 
   /* More bars below: the bottom edge fades, so it's plain the stage scrolls. */
@@ -419,7 +629,9 @@
       left 0.5s cubic-bezier(0.65, 0, 0.35, 1),
       top 0.5s cubic-bezier(0.65, 0, 0.35, 1),
       width 0.5s cubic-bezier(0.65, 0, 0.35, 1),
-      height 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+      height 0.5s cubic-bezier(0.65, 0, 0.35, 1),
+      filter 0.6s,
+      opacity 0.6s;
   }
 
   .bar {
@@ -450,7 +662,10 @@
     place-items: center;
     /* Inside a bar the lines are thin and muted; the bold outline is the bar's edge. */
     border-left: 1.5px solid color-mix(in srgb, var(--ink) 38%, transparent);
-    transition: background-color 0.2s;
+    transition:
+      background-color 0.2s,
+      filter 0.6s,
+      opacity 0.6s;
   }
 
   .strip:first-child {
@@ -718,7 +933,10 @@
     .bar,
     .stepper,
     .bracket,
-    .ghost {
+    .ghost,
+    .content,
+    .group-bar,
+    .group-outline {
       transition: none;
       animation: none;
     }

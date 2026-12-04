@@ -256,11 +256,15 @@ The faint fraction inside each strip saying what one strip of that bar is worth 
 _Avoid_: Cell label
 
 **Leftover**:
-The shaded strips that don't fill a whole divisor once every whole one is counted, said as a part of one divisor (2 of the 3 strips a 3/4 needs is 2/3). It's the fraction part of the quotient.
+The shaded strips that don't fill a whole divisor once every whole one is counted, said as a part of one divisor (2 of the 3 strips a 3/4 needs is 2/3). It's the fraction part of the quotient. The student measures it against a **Group bar**: with everything else faded to grey, they cut the group bar into a group's strips (Leftover cut), then shade as many as are left over (Leftover shade), and the shaded part is the leftover.
 _Avoid_: Remainder (it reads as the R of whole-number division)
 
+**Group bar**:
+A bar one **Divisor group** long, laid under the **Leftover** from where it starts, for measuring the leftover against. It starts uncut, as one group; cut into a group's strips (thirds, for ÷ 3/4), each of its strips is one strip of the divisor row.
+_Avoid_: Measuring bar, whole (it's one group, not one whole)
+
 **Dividing fractions steps**:
-In order: **Question**, **Dividend bars**, **Dividend shade**, **Divisor bars**, **Divisor shade**, **Group**, **Leftover** (only when there is one), **Answer**.
+In order: **Question**, **Dividend bars**, **Dividend shade**, **Divisor bars**, **Divisor shade**, **Group**, **Leftover cut** and **Leftover shade** (only when there is a leftover), **Answer**.
 
 **Bar colour**:
 The shade a teacher picks for a Dividing fractions activity's bars, blue to start with, from the same colours as the card and overlay colours.
@@ -271,12 +275,12 @@ A run of strips side by side together worth one divisor (three fourths, for ÷ 3
 _Avoid_: Group (on its own, in docs: that's Fraction of a whole's), bracket, set
 
 **Group being made**:
-The strips a student has tapped so far towards the next **Divisor group**, counted as they go (1, 2, 3 …) under a faint bracket. A strip can join or leave only at either end, so it stays one run. Once it holds exactly one divisor's strips, the student presses its bracket to make the group; with too few or too many, it can't be made.
+The strips a student has picked so far towards the next **Divisor group**, counted out of a group's strips as they go (1/3, 2/3, 3/3) under a faint bracket. They pick by tapping strips one by one, tapping a first and a last strip, or dragging; it stays one unbroken run, and never more than a group. Once it holds a whole group's strips, the student presses its bracket to make the group.
 _Avoid_: Selection, draft group, pending group
 
 **Unit fractions only** (Dividing fractions setting):
 Every divisor is a unit fraction (÷ 1/3, ÷ 1/4), so every quotient is a whole number.
 
 **No leftovers**:
-The Dividing fractions setting where any divisor can come up but every quotient is a whole number (2 ÷ 2/3 = 3), so there's never a **Leftover** step.
+The Dividing fractions setting where any divisor can come up but every quotient is a whole number (2 ÷ 2/3 = 3), so there are never **Leftover cut** and **Leftover shade** steps.
 _Avoid_: No remainder, zero remainder

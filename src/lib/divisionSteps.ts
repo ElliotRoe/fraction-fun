@@ -22,7 +22,8 @@ export type DivisionStep =
   | 'divisorBars'
   | 'divisorShade'
   | 'group'
-  | 'leftover'
+  | 'leftoverCut'
+  | 'leftoverShade'
   | 'answer'
 
 export const DIVISION_STEPS: DivisionStep[] = [
@@ -32,13 +33,14 @@ export const DIVISION_STEPS: DivisionStep[] = [
   'divisorBars',
   'divisorShade',
   'group',
-  'leftover',
+  'leftoverCut',
+  'leftoverShade',
   'answer',
 ]
 
-/** The steps this problem has: Leftover only when there is one. */
+/** The steps this problem has: Leftover cut and Leftover shade only when there is a leftover. */
 export const divisionStepsFor = (p: Division): DivisionStep[] =>
-  DIVISION_STEPS.filter((s) => s !== 'leftover' || hasLeftover(p))
+  DIVISION_STEPS.filter((s) => (s !== 'leftoverCut' && s !== 'leftoverShade') || hasLeftover(p))
 
 /** "3/4", "1/2", "1" (1/1 is just 1 to a student). */
 export const writtenDivisor = (p: Division) =>
@@ -66,11 +68,12 @@ export const divisorBarsRight = (p: Division, bars: Bar[]) => bars.every((b) => 
 export const divisorShadeRight = (p: Division, bars: Bar[]) =>
   bars.reduce((s, b) => s + b.shaded.size, 0) === stripsInDivisor(p)
 
-/** True for a typed leftover that's worth the right part of one divisor (2/3, or 4/6). */
-export function leftoverRight(p: Division, numerator: number, denominator: number): boolean {
-  const { left, size } = quotientOf(p)
-  return denominator > 0 && Number.isInteger(numerator) && Number.isInteger(denominator) && numerator * size === left * denominator
-}
+/** Leftover cut: the group bar is cut into one strip for each strip a group holds (thirds, for ÷ 3/4). */
+export const leftoverCutRight = (p: Division, groupBar: Bar) => groupBar.denominator === quotientOf(p).size
+
+/** Leftover shade: the group bar shades as many strips as are left over. */
+export const leftoverShadeRight = (p: Division, groupBar: Bar) =>
+  groupBar.denominator === quotientOf(p).size && groupBar.shaded.size === quotientOf(p).left
 
 /**
  * The bars packed: every whole shaded from the left, so the shading lines up across
@@ -149,10 +152,15 @@ export function divisionHint(p: Division, step: DivisionStep, attempt: number, b
         `Tap ${plural(size, 'shaded strip')} side by side, then tap the bracket to make a group of ${writtenDivisor(p)}. Keep going until no group fits.`,
         `Each group is ${plural(size, 'strip')}. ${n} strips make ${plural(groups, 'group')}.`,
       ])
-    case 'leftover':
+    case 'leftoverCut':
       return say([
-        `A whole group is ${plural(size, 'strip')}. What part of a group is left?`,
-        `${plural(left, 'strip')} out of the ${size} a group needs → ${left}/${size}.`,
+        `A group is ${plural(size, 'strip')}. Cut the group bar so each strip is one of them.`,
+        `A group is ${plural(size, 'strip')} → cut the group bar into ${stripsName(size)}.`,
+      ])
+    case 'leftoverShade':
+      return say([
+        `Shade as many strips as are left over.`,
+        `${plural(left, 'strip')} ${left === 1 ? 'is' : 'are'} left over → shade ${left} of the ${size}.`,
       ])
     default:
       return null
@@ -175,7 +183,12 @@ export type DivisionPlayer = {
   /** Group: presses the bracket of the group being made, once it holds a whole group. */
   makeGroup(): void
   groups(): number
-  type(numerator: string, denominator: string): void
+  /** Leftover cut: ‹ or › under the group bar. */
+  cutGroupBar(delta: number): void
+  /** Leftover cut and Leftover shade: the group bar as it stands. */
+  groupBar(): Bar
+  /** Leftover shade: shades one of the group bar's strips. */
+  shadeGroupStrip(strip: number): void
   confirm(): void
   start(): void
   next(): void
@@ -251,14 +264,25 @@ export async function playDivisionStep(step: DivisionStep, p: Division, player: 
       }
       return done(350)
     }
-    case 'leftover': {
-      const { left, size } = quotientOf(p)
+    case 'leftoverCut': {
+      // The camera zooms in on the leftover first.
+      const { size } = quotientOf(p)
+      await player.wait(900)
+      for (let n = 0; player.groupBar().denominator !== size; n += 1) {
+        if (!player.current()) return
+        player.cutGroupBar(player.groupBar().denominator < size ? 1 : -1)
+        await player.wait(ramp(n, 380, 0.9, 180))
+      }
+      return done(300)
+    }
+    case 'leftoverShade': {
+      const { left } = quotientOf(p)
       await player.wait(300)
-      if (!player.current()) return
-      player.type(String(left), '')
-      await player.wait(420)
-      if (!player.current()) return
-      player.type(String(left), String(size))
+      for (let k = 0; k < left; k++) {
+        if (!player.current()) return
+        if (!player.groupBar().shaded.has(k)) player.shadeGroupStrip(k)
+        await player.wait(ramp(k, 420, 0.88, 160))
+      }
       return done(400)
     }
     case 'answer':
