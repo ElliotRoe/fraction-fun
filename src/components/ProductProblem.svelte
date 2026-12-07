@@ -24,6 +24,7 @@
   } from '../lib/product'
   import {
     PRODUCT_STEPS,
+    cardShadeRight,
     playProductStep,
     productHint,
     productTarget,
@@ -53,19 +54,16 @@
   const { card, overlay } = roles(problem)
   const STEPS = stepsFor(problem)
   const CARDS = cardCount(card)
-  /** The card the fraction part is shaded on: the last one (or the only one). */
-  const LAST = CARDS - 1
   const product = productOf(problem)
   const lines = answerLines(problem)
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   let step = $state<ProductStep>('question')
-  /** How many cards are laid out (Cards step), and whether Lay out! has been pressed. */
+  /** How many cards are laid out (Cards step). */
   let cards = $state(hasWholes(card) ? 1 : CARDS)
-  let laidOut = $state(!hasWholes(card))
   let cardRows = $state(1)
   let cardCut = $state(false)
-  /** Strips shaded on the last card. */
+  /** Strips shaded on the cards, counted card by card: card c's strip r is c × cardRows + r. */
   let cardShaded = $state(new Set<number>())
   let overlayColumns = $state(1)
   let overlayCut = $state(false)
@@ -100,17 +98,16 @@
       {
         cards: 'cardWhole',
         cardStrips: 'cardDenominator',
-        cardShade: 'cardNumerator',
+        cardShade: hasWholes(card) ? 'cardAmount' : 'cardNumerator',
         overlayStrips: 'overlayDenominator',
         overlayShade: 'overlayNumerator',
       } as Partial<Record<ProductStep, ProductHighlight>>
     )[step] ?? null,
   )
 
-  /** Rows shaded on card `c` as it stands: every row of a whole card once laid out, the student's on the last. */
+  /** Rows the student has shaded on card `c`. */
   function shadedOn(c: number): Set<number> {
-    if (c < card.whole) return laidOut ? new Set(range(cardRows)) : new Set()
-    return c === LAST && card.numerator ? cardShaded : new Set()
+    return new Set([...cardShaded].filter((g) => Math.floor(g / cardRows) === c).map((g) => g % cardRows))
   }
 
   const cellKey = (c: number, r: number, col: number) => `${c}:${r}:${col}`
@@ -154,7 +151,7 @@
     watch
       ? ''
       : step === 'cardShade'
-        ? `Tap or drag the strips to shade${hasWholes(card) ? ' on the last card' : ''}.`
+        ? `Tap or drag the strips to shade${hasWholes(card) ? ' on every card' : ''}.`
         : step === 'overlayShade'
           ? 'Tap or drag the strips to shade.'
           : step === 'countAll'
@@ -170,14 +167,17 @@
     return value < target ? 'plus' : 'minus'
   })
 
-  /** On the third hint, the strips to tap: unshaded ones when too few, shaded ones when too many. */
-  const pulseStrips = $derived.by(() => {
-    if (!hint?.pulse || (step !== 'cardShade' && step !== 'overlayShade')) return new Set<number>()
+  /**
+   * On the third hint, the strips to tap on card `c` (or the overlay, -1): unshaded ones
+   * when too few, shaded ones when too many. A whole card wants every strip.
+   */
+  function pulseStrips(c: number): Set<number> {
+    if (!hint?.pulse) return new Set()
     const [shaded, strips, want] =
-      step === 'cardShade' ? [cardShaded, cardRows, card.numerator] : [overlayShaded, overlayColumns, overlay.numerator]
+      c < 0 ? [overlayShaded, overlayColumns, overlay.numerator] : [shadedOn(c), cardRows, c < card.whole ? cardRows : card.numerator]
     const tooFew = shaded.size < want
     return new Set(range(strips).filter((s) => shaded.has(s) !== tooFew))
-  })
+  }
 
   function wait(ms: number) {
     return new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -259,7 +259,6 @@
     if (b <= at('cardShade')) cardShaded = new Set()
     if (b <= at('cardStrips')) cardCut = false
     if (b < at('cardStrips')) cardRows = 1
-    if (b <= at('cards')) laidOut = !hasWholes(card)
     if (back === 'question') cards = hasWholes(card) ? 1 : CARDS
     step = back
     play('whoosh', { volume: 0.35 })
@@ -311,7 +310,6 @@
 
   function layOut() {
     if (cards !== CARDS) return miss()
-    laidOut = true
     play('pop')
     advance(700)
   }
@@ -324,7 +322,9 @@
     advance(800)
   }
 
-  function toggleStrip(strip: number) {
+  /** Toggles a strip: on the overlay, or with `c` on that card. */
+  function toggleStrip(strip: number, c?: number) {
+    if (step === 'cardShade' && c !== undefined) strip = c * cardRows + strip
     const shaded = new Set(step === 'cardShade' ? cardShaded : overlayShaded)
     if (shaded.has(strip)) {
       shaded.delete(strip)
@@ -339,7 +339,7 @@
 
   /** Watch mode and the keyboard: shade the next strip from the top (or the left). */
   function shadeNext() {
-    const [shaded, strips] = step === 'cardShade' ? [cardShaded, cardRows] : [overlayShaded, overlayColumns]
+    const [shaded, strips] = step === 'cardShade' ? [cardShaded, CARDS * cardRows] : [overlayShaded, overlayColumns]
     const next = range(strips).find((s) => !shaded.has(s))
     if (next === undefined) return play('limit')
     toggleStrip(next)
@@ -353,8 +353,9 @@
   }
 
   function shade() {
-    const [shaded, want] = step === 'cardShade' ? [cardShaded, card.numerator] : [overlayShaded, overlay.numerator]
-    if (shaded.size !== want) return miss()
+    const right =
+      step === 'cardShade' ? cardShadeRight(problem, cardRows, cardShaded) : overlayShaded.size === overlay.numerator
+    if (!right) return miss()
     rightChime()
     advance(600)
   }
@@ -738,9 +739,8 @@
                         : undefined}
                   onRefuse={refuse}
                   dragging={step === 'countOverlap' && watchDrag?.card === c ? watchDrag.box : null}
-                  onStripTap={step === 'cardShade' && c === LAST && !watch && !busy ? toggleStrip : undefined}
-                  pulse={step === 'cardShade' && c === LAST ? pulseStrips : new Set()}
-                  faded={step === 'cardShade' && c !== LAST}
+                  onStripTap={step === 'cardShade' && !watch && !busy ? (strip) => toggleStrip(strip, c) : undefined}
+                  pulse={step === 'cardShade' ? pulseStrips(c) : new Set()}
                   label={`Card ${c + 1}`}
                 />
               </div>
@@ -773,7 +773,7 @@
                 columnsCut={overlayCut}
                 shadedColumns={overlayShaded}
                 onStripTap={step === 'overlayShade' && !watch && !busy ? toggleStrip : undefined}
-                pulse={step === 'overlayShade' ? pulseStrips : new Set()}
+                pulse={step === 'overlayShade' ? pulseStrips(-1) : new Set()}
                 label={`The overlay, cut into ${overlayColumns} ${overlayColumns === 1 ? 'strip' : 'strips'}`}
               />
             </div>

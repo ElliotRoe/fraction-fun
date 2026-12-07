@@ -230,11 +230,11 @@ The step where the student selects every overlap cell, across every card, by tap
 _Avoid_: Row count, skip counting
 
 **Whole card**:
-A fully shaded card standing for one in a mixed number or whole number (2 1/3 has two). A plain 1 is the fraction 1/1, not a whole card. Never just "whole", which in Fraction of a whole is the number being shared.
+A card standing for one in a mixed number or whole number, which the student shades all the way (2 1/3 has two). A plain 1 is the fraction 1/1, not a whole card. Never just "whole", which in Fraction of a whole is the number being shared.
 _Avoid_: Whole, one, full card
 
 **Multiplying fractions steps**:
-In order: **Question**, **Cards** (mixed and whole numbers only), **Card strips**, **Card shade** (skipped for a whole number), **Overlay strips**, **Overlay shade**, **Slide**, **Count all**, **Count overlap**, **Answer**.
+In order: **Question**, **Cards** (mixed and whole numbers only), **Card strips**, **Card shade**, **Overlay strips**, **Overlay shade**, **Slide**, **Count all**, **Count overlap**, **Answer**.
 _Avoid_: Chop, keep (Fraction of a whole's food words)
 
 ### Dividing fractions

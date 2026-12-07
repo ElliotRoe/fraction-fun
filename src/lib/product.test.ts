@@ -23,7 +23,7 @@ import {
   shades,
 } from './product'
 import { DEFAULT_PRODUCT_PLAN, makeProductRows, parseProductPlan, productPlanFits, storeProductPlan } from './productPlan'
-import { playProductStep, productHint, productTarget, stepsFor, type ProductStep } from './productSteps'
+import { cardShadeRight, playProductStep, productHint, productTarget, stepsFor, type ProductStep } from './productSteps'
 import { seeded } from './random'
 
 const product = (a: string, b: string) => {
@@ -140,17 +140,29 @@ describe('the steps', () => {
     ])
   })
 
-  it('skips Cards for a fraction, and Card shade for a whole number', () => {
+  it('skips Cards for a fraction, but keeps Card shade for a whole number', () => {
     expect(stepsFor(product('2/3', '3/4'))).not.toContain('cards')
     expect(stepsFor(product('3', '2/5'))).toContain('cards')
-    expect(stepsFor(product('3', '2/5'))).not.toContain('cardShade')
+    expect(stepsFor(product('3', '2/5'))).toContain('cardShade')
+  })
+
+  it('has every whole card shaded by the student, and the fraction part on the last', () => {
+    const p = product('2 1/3', '3/4')
+    // Strips are counted card by card: card 0 is 0–2, card 1 is 3–5, card 2 is 6–8.
+    expect(cardShadeRight(p, 3, new Set([0, 1, 2, 3, 4, 5, 6]))).toBe(true)
+    expect(cardShadeRight(p, 3, new Set([0, 1, 2, 3, 4, 5, 8]))).toBe(true)
+    expect(cardShadeRight(p, 3, new Set([6]))).toBe(false)
+    expect(cardShadeRight(p, 3, new Set([0, 1, 2, 3, 4, 6, 7]))).toBe(false)
+    expect(cardShadeRight(product('3', '2/5'), 1, new Set([0, 1, 2]))).toBe(true)
+    expect(cardShadeRight(product('3', '2/5'), 1, new Set([0, 1]))).toBe(false)
+    expect(cardShadeRight(product('2/3', '3/4'), 3, new Set([1, 2]))).toBe(true)
   })
 
   it('knows what each button needs', () => {
     const p = product('3/4', '2 1/3')
     expect(productTarget(p, 'cards')).toBe(3)
     expect(productTarget(p, 'cardStrips')).toBe(3)
-    expect(productTarget(p, 'cardShade')).toBe(1)
+    expect(productTarget(p, 'cardShade')).toBe(7)
     expect(productTarget(p, 'overlayStrips')).toBe(4)
     expect(productTarget(p, 'overlayShade')).toBe(3)
     expect(productTarget(p, 'countAll')).toBe(12)
@@ -162,6 +174,14 @@ describe('the steps', () => {
     expect(productHint(p, 'cardStrips', 1)?.text).toBe('Look at the bottom number of 2/3.')
     expect(productHint(p, 'cardStrips', 2)?.text).toBe('Thirds → 3 strips.')
     expect(productHint(p, 'cardStrips', 3)?.pulse).toBe(true)
+  })
+
+  it('hints at shading the whole cards too', () => {
+    const p = product('2 1/3', '3/4')
+    expect(productHint(p, 'cardShade', 1)?.text).toBe('2 1/3 is 2 whole cards and 1/3. Shade every whole card, then 1/3 of the last.')
+    expect(productHint(p, 'cardShade', 2)?.text).toBe('2 1/3 → shade all of 2 cards, then 1 strip on the last card.')
+    expect(productHint(product('3', '2/5'), 'cardShade', 2)?.text).toBe('3 → shade all 3 cards.')
+    expect(productHint(product('2/3', '3/4'), 'cardShade', 2)?.text).toBe('2/3 → shade 2 strips.')
   })
 
   it('tells a student who typed every card’s cells that a whole is one card', () => {

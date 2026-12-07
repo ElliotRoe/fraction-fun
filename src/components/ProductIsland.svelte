@@ -1,6 +1,9 @@
 <script lang="ts" module>
-  /** Which part of the problem matters for the current step. */
-  export type ProductHighlight = 'cardWhole' | 'cardNumerator' | 'cardDenominator' | 'overlayNumerator' | 'overlayDenominator' | null
+  /**
+   * Which part of the problem matters for the current step. `cardAmount` is the card's
+   * whole and numerator together: everything Card shade shades.
+   */
+  export type ProductHighlight = 'cardWhole' | 'cardNumerator' | 'cardAmount' | 'cardDenominator' | 'overlayNumerator' | 'overlayDenominator' | null
 </script>
 
 <script lang="ts">
@@ -39,7 +42,8 @@
 
   /** The highlight names for side `a` or `b`: the card's or the overlay's parts. */
   const lit = (side: 'a' | 'b', part: 'Whole' | 'Numerator' | 'Denominator') =>
-    highlight === `${side === cardSide ? 'card' : 'overlay'}${part}`
+    highlight === `${side === cardSide ? 'card' : 'overlay'}${part}` ||
+    (highlight === 'cardAmount' && side === cardSide && part !== 'Denominator')
 
   onMount(() => {
     const show = () => (ready = true)

@@ -30,15 +30,22 @@ export const PRODUCT_STEPS: ProductStep[] = [
   'answer',
 ]
 
-/**
- * The steps this problem has, in order: Cards only for a mixed or whole number, and no
- * Card shade for a whole number, whose cards all come shaded.
- */
+/** The steps this problem has, in order: Cards only for a mixed or whole number. */
 export function stepsFor(p: Product): ProductStep[] {
   const { card } = roles(p)
-  return PRODUCT_STEPS.filter(
-    (s) => (s !== 'cards' || hasWholes(card)) && (s !== 'cardShade' || card.numerator > 0),
-  )
+  return PRODUCT_STEPS.filter((s) => s !== 'cards' || hasWholes(card))
+}
+
+/**
+ * Card shade is right when every whole card is shaded all the way and the last card
+ * has the fraction part's strips (any of them). `shaded` counts strips card by card:
+ * card c's strip r is c × rows + r.
+ */
+export function cardShadeRight(p: Product, rows: number, shaded: ReadonlySet<number>): boolean {
+  const { card } = roles(p)
+  const on = (c: number) => [...shaded].filter((g) => Math.floor(g / rows) === c).length
+  for (let c = 0; c < card.whole; c++) if (on(c) !== rows) return false
+  return !card.numerator || on(card.whole) === card.numerator
 }
 
 /** The value a step's button needs. */
@@ -50,7 +57,8 @@ export function productTarget(p: Product, step: ProductStep): number | null {
     case 'cardStrips':
       return card.denominator
     case 'cardShade':
-      return card.numerator
+      // Every whole card's strips, then the fraction part's.
+      return card.whole * card.denominator + card.numerator
     case 'overlayStrips':
       return overlay.denominator
     case 'overlayShade':
@@ -89,10 +97,17 @@ export function productHint(p: Product, step: ProductStep, attempt: number, type
     cardStrips: card.numerator
       ? [`Look at the bottom number of ${fracOf(card)}.`, `${cap(pieces(card.denominator))} → ${card.denominator} ${card.denominator === 1 ? 'strip' : 'strips'}.`]
       : [`A whole number’s cards aren’t cut.`, `Whole cards → 1 strip each.`],
-    cardShade: [
-      `How many ${pieces(card.denominator)} does ${fracOf(card)} ask for?`,
-      `${fracOf(card)} → shade ${card.numerator} ${card.numerator === 1 ? 'strip' : 'strips'}${hasWholes(card) ? ' on the last card' : ''}.`,
-    ],
+    cardShade: !hasWholes(card)
+      ? [
+          `How many ${pieces(card.denominator)} does ${fracOf(card)} ask for?`,
+          `${fracOf(card)} → shade ${card.numerator} ${card.numerator === 1 ? 'strip' : 'strips'}.`,
+        ]
+      : !card.numerator
+        ? [`${written} is ${card.whole} whole cards. Shade every card.`, `${written} → shade all ${card.whole} cards.`]
+        : [
+            `${written} is ${card.whole} whole ${card.whole === 1 ? 'card' : 'cards'} and ${fracOf(card)}. Shade every whole card, then ${fracOf(card)} of the last.`,
+            `${written} → shade ${card.whole === 1 ? 'the first card all the way' : `all of ${card.whole} cards`}, then ${card.numerator} ${card.numerator === 1 ? 'strip' : 'strips'} on the last card.`,
+          ],
     overlayStrips: [
       `Look at the bottom number of ${fracOf(overlay)}.`,
       `${cap(pieces(overlay.denominator))} → ${overlay.denominator} ${overlay.denominator === 1 ? 'strip' : 'strips'}.`,
